@@ -11,9 +11,9 @@ next phase's commit.
 |---|---|---|---|
 | 0 | Read the repo, estimate Groq cost, create this file | done | `376055f` |
 | 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
-| 2 | After-edit hook: ruff + pytest after `.py` edits | done; live firing to confirm at next session start | `c865ac3` |
-| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up filled in at Phase 4 |
-| 4 | `run_evals --quick` + `/eval` skill | not started (blocked on the live hook check below) | |
+| 2 | After-edit hook: ruff + pytest after `.py` edits | done; fired live at the Phase 4 session start | `c865ac3` |
+| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
+| 4 | `run_evals --quick` + `/eval` skill | done; `/eval fake` to confirm live at next session start; real quick run not done (needs your yes) | filled in at Phase 5 |
 | 5 | Read-only reviewer subagent | not started | |
 | 6 | CourseLens MCP server (`mcp_server/`) | not started | |
 | 7 | GitHub MCP + Playwright MCP | not started | |
@@ -42,16 +42,39 @@ next phase's commit.
 ## Next session: do first
 
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
-  settings, the hook and `CLAUDE.md` load from the folder the session starts in.
-  The Claude app may ask you to trust the folder; hooks don't run until you do.
-- **Confirm the Phase 2 hook fires live, before any Phase 4 work** (your review,
-  2026-12-03: `/ship` in Phase 8 must not rely on a hook that has never run live).
-  Phases 2–3 ran it by piping JSON into the script, because those sessions started
-  in `~/VSCode`. Proof that can't be faked: plant a ruff error with Edit (e.g. an
-  unused `import os` in a test file). The hook must block it with "ruff failed on
-  …" without being run by hand; then revert, and the clean edit must pass.
+  settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
+  in.
+- **Confirm `/eval` loads live.** Claude Code builds its skill list when a session
+  starts, so the Phase 4 session couldn't call the skill it had just written (the
+  Skill tool answered "Unknown skill: eval"). Type `/eval fake`: it must show up in
+  the `/` menu and run the fake quick eval without asking for approval, then report
+  exit 0 under the "wiring check only" banner.
+- **Real quick run: waiting for your yes.** 18 Groq calls, about 12k–20k tokens.
+  It's optional, but it's the only way to learn whether `--quick` passes on the real
+  model. The 8K tokens-per-minute limit may cause 429s; retries wait them out, and
+  in the worst case the run stops with exit 2.
 
-## Phase 4 plan (agreed design, not started)
+## Phase 4 checks (2026-12-03)
+
+- **Hook fired live** (closes the Phase 2 item): an Edit adding `import os` to
+  `tests/test_retry.py` was blocked with "ruff failed on …/tests/test_retry.py:
+  F401 `os` imported but unused", without being run by hand. The revert edit passed
+  silently (exit 0).
+- `ruff check backend frontend api tests` → All checks passed. `py_compile` → ok.
+  `pytest -q` → **110 passed** (96 before, plus 14 new).
+- `FAKE_LLM=1 run_evals --quick` with a dummy key → **exit 0**, banner shown, no drop
+  flags. Retrieval is real (hit-rate 100%); keyword match 50% and refusal 0% come from
+  the fake model, as open question 5 predicted. The `.cache.json` and `results.md`
+  checksums are unchanged, and `.llm_cache/` is empty.
+- The `METRICS` refactor of `_markdown` gives byte-identical output to the old
+  function (checked on two summary sets), so a full run writes the same
+  `results.md` as before.
+- **Cost of a real `--quick`, measured offline** (real retrieval, counting fake
+  model, refusals routed grade → retry → grade): **18 calls**, 44,533 input chars
+  (about 11k input tokens). With Phase 0's 65–500 output tokens per call, that's
+  **about 12k–20k tokens** in total.
+
+## Phase 4 design (as agreed, now built)
 
 - `run_evals.py`: `QUICK_IDS = ["A1", "D3", "C1", "C4", "OOC1", "OOC4"]`: audio ×2,
   slide text, a figure, an obvious refusal and a near-miss refusal. `--quick` and
@@ -65,8 +88,11 @@ next phase's commit.
 - `.claude/skills/eval/SKILL.md`: `/eval [quick|fake|full]`, default quick. It states
   the cost and waits for a yes before any real Groq run, and stays model-invocable so
   Phase 8 can call it.
-- Check: `FAKE_LLM=1 venv/bin/python -m backend.evals.run_evals --quick`, then an
-  offline cost estimate for a real quick run (about 18 calls) before asking you.
+- Also built: `--quick` refuses `--grader` and `--no-cache` instead of silently
+  ignoring them. Under `FAKE_LLM=1` a full run also skips `.cache.json` and doesn't
+  write `results.md`. The skill leaves `QUOTA_GUARD` off for real runs, because it
+  turns off the SDK's own retries, which wait out the per-minute limit using
+  Groq's retry-after header.
 
 ## Open questions
 
@@ -83,7 +109,7 @@ next phase's commit.
 4. **README drift.** The README says every query appends to `query_log.csv`, but
    only the legacy Streamlit UI does that; the FastAPI app never logs. Fix the
    README line, or log from `api/main.py` (a live-app change, needs your OK)?
-5. **Fake evals vs the real baseline (Phase 4).** FakeLLM's grader always says
+5. **Resolved in Phase 4, as proposed.** **Fake evals vs the real baseline.** FakeLLM's grader always says
    "relevant", so under `FAKE_LLM=1` off-corpus questions get answered and refusal
    accuracy reads 0%. If `/eval` compares a fake run with the real `results.md`, it
    will report false drops, and a `/ship` dry run would stop at step 3. Proposal:

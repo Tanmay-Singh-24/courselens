@@ -326,3 +326,87 @@ gracefully and keeps partial results (`run_evals.py:279`), and `friendly_message
 turns it into a user sentence. A new class would slip past those handlers and crash
 the harness. Same type, clearer message.
 </details>
+
+---
+
+## Phase 4 — Quick eval (`--quick`) and the `/eval` skill
+
+### 1. What it is
+`run_evals --quick` runs 6 of the 29 gold questions with the grader on and compares
+the numbers with the last full run in `results.md`, without writing anything. The
+`/eval [quick|fake|full]` skill is a written procedure that tells Claude how to run
+each mode, what it costs, and when to ask the user first.
+
+### 2. Why we added it
+A full eval is about 139 Groq calls, a once-only budget item. A change to retrieval
+or a prompt still needs a quality check, so `--quick` gives one for 18 calls, and
+`FAKE_LLM=1 --quick` checks the wiring for free. The skill makes "state the cost, wait
+for a yes" part of the procedure itself, and Phase 8's `/ship` can call it.
+
+### 3. How it works, step by step
+1. **Which questions** (`backend/evals/run_evals.py:54`): `QUICK_IDS` picks two audio
+   questions (A1, D3), slide text (C1), a figure (C4), an obvious refusal (OOC1) and a
+   near-miss refusal (OOC4: A* sounds like the graph lecture but isn't in it).
+   `test_quick_ids_exist_and_cover_every_kind` (`tests/test_eval_harness.py:103`)
+   fails if an ID is renamed or a kind goes missing.
+2. **Flags** (`main`, `run_evals.py:402-419`): `--quick` and `--full` sit in an
+   argparse mutually exclusive group, so passing both is a usage error. `--quick` with
+   `--grader` or `--no-cache` is refused (line 414) instead of silently ignored.
+   No flag still means the old full run.
+3. **No cache at all** (`_cached`, line 275): `cache=None` means nothing is read and
+   `.cache.json` is never written. That matters because the old cache key is only
+   mode + question: a cached answer would hide the very code change we're checking.
+   `run()` (line 311) uses `_cached` for both the answer and the judge, and
+   `only_ids` (line 321) skips the other questions.
+4. **Before vs After** (`quick`, line 359): `_baseline` (line 217) reads the
+   grader-ON column of `results.md`'s metric table. `_compare` (line 239) prints
+   Metric | Before | After | Change and marks any metric that went down as DROP.
+   Both use one `METRICS` list (line 167), the same one `_markdown` writes from, so
+   the writer and the reader can't drift apart.
+5. **Exit codes** (`quick`): 2 if a Groq rate limit stopped the run (partial numbers
+   aren't worth comparing), else 1 if anything dropped, else 0. A script or `/ship`
+   can act on the number without reading the text.
+6. **FAKE_LLM** (lines 364, 422, 439): a fake run prints the "wiring check only"
+   banner, never flags drops, and never touches `.cache.json` or `results.md`, in
+   quick or full mode. Canned answers can't be mistaken for real results.
+7. **The skill** (`.claude/skills/eval/SKILL.md`): the folder name gives the command
+   `/eval`, and `$ARGUMENTS` carries the mode. With no
+   `disable-model-invocation`, Claude can also run it on its own when the
+   `description` matches. The body has a cost table; quick and full need a clear yes
+   in chat; it explains the exit codes and never edits `gold.jsonl` or `results.md`.
+   (Format checked against code.claude.com/docs/en/skills.)
+
+### 4. Interview answer (one sentence)
+"I added a 6-question quick eval that compares against the last full run's baseline
+without touching the cache or results file, exits 0, 1 or 2 so automation can act on
+it, and wrapped it in an `/eval` skill that states the Groq cost and waits for approval
+before spending anything real."
+
+### 5. What could go wrong
+`--quick` compares a 4-question subset with a 23-question average. While the baseline
+is 100% this is clean: any miss is a real regression for that question. If the
+baseline ever drops below 100%, a quick run could show a "drop" or a "gain" just
+because it picked easier or harder questions. With only 4 corpus questions, one miss
+moves a metric by 25 points. Handling: the per-question ✓/✗ lines show which
+question failed, and the skill says to name the question, not just the percentage.
+
+### 6. Self-check
+**Q1. Why does `--quick` skip `.cache.json` when the full run uses it?**
+<details><summary>Answer</summary>
+
+The cache key is mode + question (`_ck`, `run_evals.py:271`), not the code or the
+prompt. After a change, a cached answer would come from the old code, so the quick
+run would "pass" without testing the change. The full run keeps the cache so it can
+resume after a rate-limit stop.
+</details>
+
+**Q2. Under `FAKE_LLM=1`, refusal accuracy reads 0%. Why isn't that flagged as a
+drop?**
+<details><summary>Answer</summary>
+
+FakeLLM's grader always answers "relevant", so off-corpus questions get answered
+instead of refused. That's a property of the fake, not a regression. Flagging it would
+make every fake run exit 1, and a `/ship` dry run would stop for nothing. So fake runs
+call `_compare(..., flag_drops=False)` and print a banner that the numbers mean nothing
+(`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:173`).
+</details>

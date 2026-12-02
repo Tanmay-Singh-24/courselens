@@ -14,6 +14,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
+- `.claude/`: hook wiring `settings.json`, skills in `skills/` (`/eval`)
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
 - `frontend/app.py`: old Streamlit UI, not deployed
@@ -30,7 +31,9 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 
 ## Evals (these call real Groq)
 - Full run: `venv/bin/python -m backend.evals.run_evals` (both grader modes, about 139 Groq calls and 105k–165k tokens). At most once in the whole setup build (Phase 9), and only after the user says yes.
-- Quick run: `--quick` is not built yet (Phase 4).
+- Quick run: `venv/bin/python -m backend.evals.run_evals --quick` (6 questions, grader ON, 18 Groq calls, about 12k–20k tokens). Compares with `results.md` and never writes it or `.cache.json`. Exit 0 ok, 1 a metric dropped, 2 stopped at the Groq limit.
+- Free wiring check: `FAKE_LLM=1 venv/bin/python -m backend.evals.run_evals --quick` (zero Groq; its numbers mean nothing).
+- `/eval [quick|fake|full]` (`.claude/skills/eval/SKILL.md`) runs these and asks before any real Groq run.
 - Never edit `backend/evals/gold.jsonl` or `backend/evals/results.md` to make a check pass. A mismatch is a finding: report it.
 
 ## Groq budget

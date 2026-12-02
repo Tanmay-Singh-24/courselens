@@ -19,23 +19,28 @@ PREREQS
   2. Set GROQ_API_KEY (.env).
 
 RUN
-     python -m backend.evals.run_evals            # both modes, cached
+     python -m backend.evals.run_evals            # both modes, cached (same as --full)
      python -m backend.evals.run_evals --grader on
      python -m backend.evals.run_evals --no-cache
+     python -m backend.evals.run_evals --quick    # 6 questions, grader ON, no cache
 
 Results are printed and written to backend/evals/results.md (paste into README).
+--quick never writes results.md: it compares against it and exits 0 ok, 1 a metric
+dropped, 2 stopped early at the Groq rate limit. With FAKE_LLM=1 nothing is written
+to results.md or .cache.json, in any mode.
 """
 import argparse
 import hashlib
 import json
 import os
+import sys
 from collections import defaultdict
 
 import groq
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend import graph as G
-from backend.config import TOP_K
+from backend.config import FAKE_LLM, TOP_K
 from backend.retry import call_with_retry
 from backend.store import similarity_search
 
@@ -43,6 +48,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GOLD = os.path.join(HERE, "gold.jsonl")
 CACHE = os.path.join(HERE, ".cache.json")
 RESULTS = os.path.join(HERE, "results.md")
+
+# --quick: two audio questions, slide text, a figure, an obvious refusal (OOC1) and
+# a near-miss refusal (OOC4: A* sounds like the graph lecture but isn't in it).
+QUICK_IDS = ["A1", "D3", "C1", "C4", "OOC1", "OOC4"]
+
+WIRING_BANNER = ("FAKE_LLM=1: wiring check only. Answers are canned, so these numbers "
+                 "say nothing about quality, and drops are not flagged.")
 
 JUDGE_PROMPT = (
     "You are a strict groundedness judge. Given CONTEXT and an ANSWER, decide whether "
@@ -150,6 +162,16 @@ def _summarize(rows):
     return out
 
 
+# Metric rows as (label in results.md, key in a summary). _markdown writes them and
+# _baseline reads them back, so the two can't drift apart.
+METRICS = [
+    ("Retrieval hit-rate@5", "hit_rate"),
+    ("Answer keyword match", "keyword"),
+    ("Groundedness (LLM-judge)", "grounded"),
+    ("Refusal accuracy (off-corpus)", "refusal_acc"),
+]
+
+
 def _markdown(summaries):
     """summaries: {mode_label: summary_dict}. Build a comparison markdown report."""
     lines = ["# CourseLens — Eval Results", ""]
@@ -163,10 +185,8 @@ def _markdown(summaries):
             cells.append("—" if v is None else fmt.format(v))
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
 
-    row("Retrieval hit-rate@5", "hit_rate")
-    row("Answer keyword match", "keyword")
-    row("Groundedness (LLM-judge)", "grounded")
-    row("Refusal accuracy (off-corpus)", "refusal_acc")
+    for label, key in METRICS:
+        row(label, key)
     lines.append("| Corpus questions (n) | " +
                  " | ".join(str(s["n"]) for s in summaries.values()) + " |")
 
@@ -194,6 +214,46 @@ def _markdown(summaries):
     return "\n".join(lines)
 
 
+def _baseline(path):
+    """The grader-ON column of results.md's metric table, as {key: percent or None}.
+    Empty when the file or that column is missing: then there is nothing to compare."""
+    if not os.path.exists(path):
+        return {}
+    keys = dict(METRICS)                                  # label -> summary key
+    col, out = None, {}
+    with open(path) as f:
+        for line in f:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if cells[0] == "Metric":                      # header of the metric table
+                col = cells.index("grader ON") if "grader ON" in cells else None
+            elif col is not None and cells[0] in keys:
+                value = cells[col].rstrip("%")
+                out[keys[cells[0]]] = None if value == "—" else float(value)
+    return out
+
+
+def _fmt(v):
+    return "—" if v is None else f"{v:.0f}%"
+
+
+def _compare(before, after, flag_drops=True):
+    """The --quick table: Metric | Before | After | Change. A metric that went down is
+    marked DROP unless flag_drops is False (FAKE_LLM). Returns (table, dropped labels)."""
+    lines = ["| Metric | Before (results.md, grader ON) | After | Change |",
+             "|---|---|---|---|"]
+    drops = []
+    for label, key in METRICS:
+        b, a = before.get(key), after.get(key)
+        change = "—"
+        if flag_drops and a is not None and b is not None:
+            change = f"{a - b:+.0f} pts"
+            if a < b:
+                change += " ⚠️ DROP"
+                drops.append(label)
+        lines.append(f"| {label} | {_fmt(b)} | {_fmt(a)} | {change} |")
+    return "\n".join(lines), drops
+
+
 # ── CACHE ────────────────────────────────────────────────────────────────────
 def _load_cache():
     if os.path.exists(CACHE):
@@ -210,6 +270,18 @@ def _save_cache(cache):
 
 def _ck(mode, tag, question):
     return hashlib.sha1(f"{mode}|{tag}|{question}".encode()).hexdigest()[:16]
+
+
+def _cached(cache, use_cache, key, compute):
+    """cache[key] if reading is allowed, else compute() and save it. cache=None turns
+    caching off completely: nothing is read and .cache.json is never written."""
+    if cache is not None and use_cache and key in cache:
+        return cache[key]
+    value = compute()
+    if cache is not None:
+        cache[key] = value
+        _save_cache(cache)
+    return value
 
 
 # ── RUN ──────────────────────────────────────────────────────────────────────
@@ -230,27 +302,29 @@ def _judge_groundedness(answer, context):
     return _parse_groundedness(raw)
 
 
-def run(grader_on, cache, use_cache=True):
+def _answer(g, question, key):
+    """Ask the graph (the expensive LLM part); keep only what scoring needs."""
+    r = G.get_response(question, thread_id=f"eval-{key}", graph_override=g)
+    return {"answer": r["answer"], "context": r["context"]}
+
+
+def run(grader_on, cache, use_cache=True, only_ids=None):
     """Evaluate one mode. Returns (summary, interrupted). A Groq rate limit stops
     the pass gracefully with partial results rather than crashing — cached progress
-    is saved, so a later re-run resumes cheaply."""
+    is saved, so a later re-run resumes cheaply. cache=None: no caching at all.
+    only_ids: run just these gold questions (--quick)."""
     mode = "on" if grader_on else "off"
     g = G.build_graph(grader_on)
     rows = []
     interrupted = False
     for gold in _load_gold():
+        if only_ids is not None and gold["id"] not in only_ids:
+            continue
         q = gold["question"]
         print(f"  {gold['id']:5s} ", end="", flush=True)   # live progress
         try:
-            # Answer via the graph (cached — this is the expensive LLM part).
             rk = _ck(mode, "resp", q)
-            if use_cache and rk in cache:
-                resp = cache[rk]
-            else:
-                r = G.get_response(q, thread_id=f"eval-{rk}", graph_override=g)
-                resp = {"answer": r["answer"], "context": r["context"]}
-                cache[rk] = resp
-                _save_cache(cache)
+            resp = _cached(cache, use_cache, rk, lambda: _answer(g, q, rk))
             answer, context = resp["answer"], resp["context"]
 
             if gold.get("expected") == "refusal":
@@ -265,12 +339,8 @@ def run(grader_on, cache, use_cache=True):
             kw = _keyword_hit(answer, gold.get("answer_keywords"))
 
             gk = _ck(mode, "gnd", q)
-            if use_cache and gk in cache:
-                grounded = cache[gk]
-            else:
-                grounded = _judge_groundedness(answer, context)
-                cache[gk] = grounded
-                _save_cache(cache)
+            grounded = _cached(cache, use_cache, gk,
+                               lambda: _judge_groundedness(answer, context))
 
             print(f"hit={'✓' if hit else '✗'} kw={'✓' if kw else '✗'} "
                   f"grounded={'✓' if grounded else '✗'}", flush=True)
@@ -284,6 +354,30 @@ def run(grader_on, cache, use_cache=True):
             interrupted = True
             break
     return _summarize(rows), interrupted
+
+
+def quick():
+    """--quick: grader ON, the QUICK_IDS questions only, no cache, results.md untouched.
+    Prints Before (results.md) vs After and returns the exit code:
+    0 ok, 1 a metric dropped, 2 stopped early at the Groq rate limit."""
+    print(f"\n=== Quick eval: grader ON, {' '.join(QUICK_IDS)} ===")
+    if FAKE_LLM:
+        print(WIRING_BANNER)
+    after, interrupted = run(True, cache=None, only_ids=QUICK_IDS)
+    before = _baseline(RESULTS)
+    table, drops = _compare(before, after, flag_drops=not FAKE_LLM)
+    print("\n" + table)
+    print(f"\nAfter = {after['n']} corpus questions + the refusal checks from this run. "
+          "Before = the last full run.")
+    if not before:
+        print("No grader-ON baseline in results.md, so nothing was compared.")
+    if interrupted:
+        print("Stopped early at the Groq rate limit: the numbers are partial.")
+        return 2
+    if drops:
+        print("Dropped: " + ", ".join(drops))
+        return 1
+    return 0
 
 
 def _ingest_test_corpus():
@@ -305,16 +399,27 @@ def _ingest_test_corpus():
 
 def main():
     ap = argparse.ArgumentParser()
+    size = ap.add_mutually_exclusive_group()
+    size.add_argument("--quick", action="store_true",
+                      help=f"{len(QUICK_IDS)} questions, grader ON, no cache; "
+                           "compare with results.md and never write it")
+    size.add_argument("--full", action="store_true",
+                      help="every gold question (the default when neither is given)")
     ap.add_argument("--grader", choices=["on", "off", "both"], default="both")
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--ingest", action="store_true",
                     help="ingest the test corpus first, then evaluate")
     args = ap.parse_args()
+    if args.quick and (args.grader != "both" or args.no_cache):
+        ap.error("--quick always runs grader ON without the cache; drop --grader/--no-cache")
 
     if args.ingest:
         _ingest_test_corpus()
+    if args.quick:
+        sys.exit(quick())
 
-    cache = _load_cache()
+    # FAKE_LLM answers are canned: keep them out of the real cache (cache=None).
+    cache = None if FAKE_LLM else _load_cache()
     use_cache = not args.no_cache
     modes = {"on": [True], "off": [False], "both": [True, False]}[args.grader]
 
@@ -331,6 +436,9 @@ def main():
         report += ("\n> ⚠️ A pass stopped early at the Groq daily token limit, so some "
                    "numbers are partial. Re-run when the limit resets — the cache makes "
                    "it cheap (completed questions are reused).\n")
+    if FAKE_LLM:   # ...and out of results.md, which is the real baseline
+        print(f"\n{WIRING_BANNER}\n\n{report}\nresults.md not written (FAKE_LLM=1).")
+        return
     with open(RESULTS, "w") as f:
         f.write(report)
     print("\n" + report)
