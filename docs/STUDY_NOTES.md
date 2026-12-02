@@ -91,3 +91,67 @@ Grade says "not relevant" → `rewrite_retry` → grade says "not relevant" agai
 attempts reached `MAX_RETRIEVAL_ATTEMPTS = 2` → `no_answer` returns fixed text
 built from the library list, with no LLM call (`backend/graph.py:183-198`).
 </details>
+
+---
+
+## Phase 1 — CLAUDE.md
+
+### 1. What it is
+`CLAUDE.md` is a plain Markdown file at the repo root that Claude Code reads into
+its context at the start of every session. It holds the facts and rules Claude must
+follow in this repo: what the app is, where things live, how to check work, and
+what costs money.
+
+### 2. Why we added it
+Each phase runs in a fresh session, and a fresh session knows nothing about this
+repo. Without the file I'd re-explain the layout, the test commands and the Groq
+rules every time, and one forgotten rule could burn the daily quota.
+
+### 3. How it works, step by step
+1. **Loading.** At launch Claude Code reads `CLAUDE.md` from the working directory
+   and every directory above it (official docs: code.claude.com/docs/en/memory). No
+   frontmatter, just Markdown. The docs say to keep it under 200 lines; ours is 56.
+2. **What it says, by section** (`CLAUDE.md`):
+   - lines 1-6: what CourseLens is and where it's live
+   - lines 8-21 (Layout): one line per folder or key file
+   - lines 23-27 (Checks): the exact offline commands, the same three CI runs
+   - lines 29-32 (Evals): the full eval command, its cost, and "at most once"
+   - lines 34-39 (Groq budget): ask before any real call; what calls Groq and what doesn't
+   - lines 41-49 (Rules): explain-every-line, secrets, dependencies, live app, docs-first config
+   - lines 51-56 (Setup build): the per-phase routine and the study-notes format
+3. **Ignore entries.** `.dockerignore:21-25` lists `.claude/`, `.mcp.json`,
+   `mcp_server/`, `.llm_cache/`. `.gitignore:26` lists `.llm_cache/`. `CLAUDE.md`
+   itself was already kept out of the image by the `*.md` line in `.dockerignore`.
+4. **Why the live app can't change.** The image only gets what the `Dockerfile`
+   copies (`Dockerfile:24, 32-38`: requirements, `backend/`, `api/`, `web/`,
+   `chroma_store/`, `media_store/`). None of the new files are in those paths.
+
+### 4. Interview answer (one sentence)
+"CLAUDE.md is the project's standing instructions for Claude Code, covering the
+layout, the exact check commands and the Groq budget rules, loaded automatically
+every session and kept short so it actually gets followed."
+
+### 5. What could go wrong
+It goes stale. For example, it says `--quick` and `FAKE_LLM` aren't built yet, and
+that stops being true in Phases 3 and 4. A stale or contradictory line is worse than
+none, because Claude may follow the wrong one. Handling: every phase that adds a
+command updates `CLAUDE.md`, and each phase's check re-runs every command it lists.
+
+### 6. Self-check
+**Q1. Why does CLAUDE.md say `venv/bin/python -m pytest -q` instead of just
+`pytest -q`?**
+<details><summary>Answer</summary>
+
+Claude Code's shell doesn't activate the virtual environment. Calling the venv's own
+Python runs the tests with the packages installed for this project, not whatever
+`pytest` happens to be on the PATH.
+</details>
+
+**Q2. The Dockerfile never copies `.claude/`. Why add it to `.dockerignore`
+anyway?**
+<details><summary>Answer</summary>
+
+Two reasons. `.dockerignore` decides what is sent to Docker as build context, so it
+keeps dev files out of the build entirely. It's also a safety net: if someone later
+writes `COPY . .`, dev config and caches still won't end up in the live image.
+</details>

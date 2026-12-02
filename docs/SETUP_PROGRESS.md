@@ -9,8 +9,8 @@ next phase's commit.
 
 | Phase | What | Status | Commit |
 |---|---|---|---|
-| 0 | Read the repo, estimate Groq cost, create this file | done (awaiting review) | filled in at Phase 1 |
-| 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | not started | |
+| 0 | Read the repo, estimate Groq cost, create this file | done | `376055f` |
+| 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done (awaiting review) | filled in at Phase 2 |
 | 2 | After-edit hook: ruff + pytest after `.py` edits | not started | |
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, 429 handling | not started | |
 | 4 | `run_evals --quick` + `/eval` skill | not started | |

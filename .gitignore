@@ -22,5 +22,8 @@ backend/evals/.cache.json
 # Per-query telemetry log
 query_log.csv
 
+# Dev-only LLM response cache (LLM_CACHE=1, Phase 3)
+.llm_cache/
+
 # System
 .DS_Store

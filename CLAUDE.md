@@ -1,0 +1,56 @@
+# CourseLens
+
+Multimodal RAG study tool. It ingests lecture audio, YouTube and slide PDFs (with
+figures) into one Chroma store, then answers questions with citations that jump to
+the exact timestamp, page or figure. Live at https://courselens.onrender.com
+(Render free plan, Docker, auto-deploys on every push to `main`).
+
+## Layout
+- `backend/graph.py`: the question flow (LangGraph): rewrite → retrieve → grade → generate, retry once, or refuse
+- `backend/config.py`: every setting and feature flag, including the Groq model IDs
+- `backend/store.py`: Chroma vector store and local fastembed embeddings
+- `backend/retry.py`: the one retry helper used by every Groq call
+- `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
+- `backend/concept_map.py`: Course Map concepts
+- `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
+- `api/main.py`: FastAPI JSON API; also serves `web/`
+- `web/`: plain HTML/CSS/JS frontend, no build step
+- `frontend/app.py`: old Streamlit UI, not deployed
+- `tests/`: offline pytest suite
+- `chroma_store/`, `media_store/`: the demo library, committed and baked into the Docker image
+- `docs/SETUP_PROGRESS.md`, `docs/STUDY_NOTES.md`: progress and study notes for the Claude Code setup
+
+## Checks (offline, run any time)
+- Tests: `venv/bin/python -m pytest -q`
+- Lint: `venv/bin/ruff check backend frontend api tests`
+- Compile: `venv/bin/python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py`
+- CI (`.github/workflows/ci.yml`) runs the same three with a dummy Groq key.
+
+## Evals (these call real Groq)
+- Full run: `venv/bin/python -m backend.evals.run_evals` (both grader modes, about 139 Groq calls and 105k–165k tokens). At most once in the whole setup build (Phase 9), and only after the user says yes.
+- Quick run: `--quick` is not built yet (Phase 4).
+- Never edit `backend/evals/gold.jsonl` or `backend/evals/results.md` to make a check pass. A mismatch is a finding: report it.
+
+## Groq budget
+- Groq's free tier is the only funded API, and its limits are per account (the live app shares them).
+- Before running anything that calls real Groq, tell the user the estimated number of calls and wait for an OK.
+- Calls Groq: `/api/ask` (2 calls, about 2k tokens for a first question), ingestion (Whisper, vision captions), the Course Map for sources without cached concepts, the eval harness.
+- No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite.
+- For workflow testing use `FAKE_LLM=1` (built in Phase 3; not there yet).
+
+## Rules
+- Explain every line: the user must be able to explain every file in an interview, each line in one sentence. Simple beats clever. Small files, one job each.
+- Secrets: `GROQ_API_KEY` and any GitHub token live only in `.env` or the shell. Never print or commit them; check `git diff --cached` for keys before every commit.
+- Dependencies: ask before adding any. Dev-only packages go in `requirements-dev.txt`, never `requirements.txt`.
+- The live app must behave exactly as before. Don't change `requirements.txt`, `Dockerfile` or `render.yaml` without approval. Never add torch, transformers or sentence-transformers (Render's 512 MB memory cap).
+- Before writing Claude Code config (CLAUDE.md, hooks, skills, subagents, `.mcp.json`), check the current official docs for the exact format.
+- Local runs modify files in `chroma_store/`; don't commit those changes unless the demo library was rebuilt on purpose.
+- Commit messages have no Co-Authored-By line.
+- Ingest routing is plain code, not an agent; the corrective-RAG grader is the agentic part. Keep docs honest about that.
+
+## Setup build (phases 0–9)
+- Session start: read this file, `docs/SETUP_PROGRESS.md` and `docs/STUDY_NOTES.md`, say which phase we're on, then continue.
+- One phase at a time. A phase is done only when its checks ran and passed; show the real output.
+- Phase end: commit locally (no push until Phase 8), add the phase to `docs/STUDY_NOTES.md`, update `docs/SETUP_PROGRESS.md`, report, then stop for review.
+- Each study-notes section has: what it is, why, how it works (with file:line), a one-sentence interview answer, one thing that could go wrong, and two self-check questions with answers in `<details>`.
+- "Explain X like I'm new": explain with this repo's own code.
