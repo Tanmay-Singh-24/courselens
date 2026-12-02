@@ -110,17 +110,19 @@ rules every time, and one forgotten rule could burn the daily quota.
 ### 3. How it works, step by step
 1. **Loading.** At launch Claude Code reads `CLAUDE.md` from the working directory
    and every directory above it (official docs: code.claude.com/docs/en/memory). No
-   frontmatter, just Markdown. The docs say to keep it under 200 lines; ours is 56.
-2. **What it says, by section** (`CLAUDE.md`):
-   - lines 1-6: what CourseLens is and where it's live
-   - lines 8-21 (Layout): one line per folder or key file
-   - lines 23-27 (Checks): the exact offline commands, the same three CI runs
-   - lines 29-32 (Evals): the full eval command, its cost, and "at most once"
-   - lines 34-39 (Groq budget): ask before any real call; what calls Groq and what doesn't
-   - lines 41-49 (Rules): explain-every-line, secrets, dependencies, live app, docs-first config
-   - lines 51-56 (Setup build): the per-phase routine and the study-notes format
-3. **Ignore entries.** `.dockerignore:21-25` lists `.claude/`, `.mcp.json`,
-   `mcp_server/`, `.llm_cache/`. `.gitignore:26` lists `.llm_cache/`. `CLAUDE.md`
+   frontmatter, just Markdown. The docs say to keep it under 200 lines; ours is
+   under 60.
+2. **What it says, by section** (`CLAUDE.md`; sections named, since lines shift):
+   - top paragraph: what CourseLens is and where it's live
+   - `## Layout`: one line per folder or key file
+   - `## Checks`: the exact offline commands, the same three CI runs
+   - `## Evals`: the full eval command, its cost, and "at most once"
+   - `## Groq budget`: ask before any real call; what calls Groq and what doesn't
+   - `## Rules`: explain-every-line, secrets, dependencies, live app, docs-first config
+   - `## Setup build`: the per-phase routine and the study-notes format
+3. **Ignore entries.** `.dockerignore` (the "Claude Code setup and dev tooling"
+   block) lists `.claude/`, `.mcp.json`, `mcp_server/`, `.llm_cache/` (Phase 2
+   added `scripts/`). `.gitignore:26` lists `.llm_cache/`. `CLAUDE.md`
    itself was already kept out of the image by the `*.md` line in `.dockerignore`.
 4. **Why the live app can't change.** The image only gets what the `Dockerfile`
    copies (`Dockerfile:24, 32-38`: requirements, `backend/`, `api/`, `web/`,
@@ -154,4 +156,71 @@ anyway?**
 Two reasons. `.dockerignore` decides what is sent to Docker as build context, so it
 keeps dev files out of the build entirely. It's also a safety net: if someone later
 writes `COPY . .`, dev config and caches still won't end up in the live image.
+</details>
+
+---
+
+## Phase 2 — After-edit hook (ruff + pytest)
+
+### 1. What it is
+A hook is a shell command Claude Code runs automatically at a fixed point. Ours
+runs right after Claude edits or writes a Python file: it lints that file and runs
+the offline test suite, and if either fails, Claude sees the failure.
+
+### 2. Why we added it
+Claude used to find out it broke something only when someone remembered to run the
+tests. Now every `.py` edit is checked within about two seconds, so mistakes get
+fixed while the change is still fresh. It's the same gate CI runs, moved to the
+moment of the edit.
+
+### 3. How it works, step by step
+1. **Wiring** (`.claude/settings.json`): under `hooks` → `PostToolUse`, the matcher
+   `"Edit|Write"` picks the two file-editing tools. The command is
+   `"$CLAUDE_PROJECT_DIR"/scripts/after_edit.sh`, with a 120-second timeout and a
+   status message shown while it runs. (Format checked against
+   code.claude.com/docs/en/hooks.)
+2. **Input.** Claude Code passes the tool call as JSON on stdin. The edited file
+   is `tool_input.file_path`, always an absolute path.
+3. **The script** (`scripts/after_edit.sh`):
+   - line 6: move to the repo root so `venv/` paths work
+   - line 9: `jq` pulls the file path out of the JSON
+   - lines 12-15: skip anything that isn't a `.py` file inside this repo (exit 0)
+   - line 18: dummy Groq key, so the hook can never spend real quota
+   - lines 20-24: `ruff check` on just the edited file; on failure, print the
+     last 40 lines to stderr and exit 2
+   - lines 27-31: the full `pytest -q` suite; on failure, the same
+4. **Exit codes** (from the docs): for PostToolUse, exit 2 means "show stderr to
+   Claude; the tool already ran". Exit 0 shows Claude nothing. The hook can't undo
+   the edit, it can only report.
+
+### 4. Interview answer (one sentence)
+"A PostToolUse hook runs ruff on the edited file and the offline pytest suite after
+every Python edit Claude makes, and exits 2 on failure so the error goes straight
+back to Claude to fix, which is the CI gate moved to the moment of the edit."
+
+### 5. What could go wrong
+During a change that spans several files, the tests can fail halfway through simply
+because the change isn't finished, so Claude sees "failures" it already expects.
+That's acceptable: PostToolUse can't block, it only reports, and the final edit's
+run shows the real state. The other risk is the hook not loading at all (see
+below), which looks exactly like "everything passed". Handling: the first `.py`
+edit in a new session should show the hook's status message.
+
+### 6. Self-check
+**Q1. Why does the script exit 2 on failure and not 1?**
+<details><summary>Answer</summary>
+
+For PostToolUse, Claude Code only shows Claude the hook's stderr when the exit code
+is 2. Exit 1 counts as a non-blocking hook error: the user sees a notice, but Claude
+doesn't get the ruff or pytest output, so it couldn't fix anything.
+</details>
+
+**Q2. Why lint only the edited file, but run the whole test suite?**
+<details><summary>Answer</summary>
+
+A lint error lives in the file that was changed, so checking one file is enough and
+fast. A behaviour change can break a test anywhere: changing
+`seconds_to_timestamp` in `backend/config.py` broke a test in
+`tests/test_config_and_store.py`. The suite takes about a second, so running all of
+it is cheap.
 </details>

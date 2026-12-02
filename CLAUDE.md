@@ -25,6 +25,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - Lint: `venv/bin/ruff check backend frontend api tests`
 - Compile: `venv/bin/python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py`
 - CI (`.github/workflows/ci.yml`) runs the same three with a dummy Groq key.
+- A hook (`.claude/settings.json` → `scripts/after_edit.sh`) runs ruff on the file and the full pytest suite after every `.py` edit. If it reports a failure, fix it before moving on.
 
 ## Evals (these call real Groq)
 - Full run: `venv/bin/python -m backend.evals.run_evals` (both grader modes, about 139 Groq calls and 105k–165k tokens). At most once in the whole setup build (Phase 9), and only after the user says yes.

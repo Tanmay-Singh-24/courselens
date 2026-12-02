@@ -20,6 +20,7 @@ __pycache__/
 
 # Claude Code setup and dev tooling, not part of the app
 .claude/
+scripts/
 .mcp.json
 mcp_server/
 .llm_cache/

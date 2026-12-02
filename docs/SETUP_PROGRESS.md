@@ -10,8 +10,8 @@ next phase's commit.
 | Phase | What | Status | Commit |
 |---|---|---|---|
 | 0 | Read the repo, estimate Groq cost, create this file | done | `376055f` |
-| 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done (awaiting review) | filled in at Phase 2 |
-| 2 | After-edit hook: ruff + pytest after `.py` edits | not started | |
+| 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
+| 2 | After-edit hook: ruff + pytest after `.py` edits | done (awaiting review); live firing to confirm at next session start | filled in at Phase 3 |
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, 429 handling | not started | |
 | 4 | `run_evals --quick` + `/eval` skill | not started | |
 | 5 | Read-only reviewer subagent | not started | |
@@ -38,6 +38,16 @@ next phase's commit.
 - **429 retry rule (2026-12-03):** the Phase 3 "retry at most 2 times, then a clear
   message" behaviour is dev-only, behind a flag that is off by default. With no
   flag, `call_with_retry` keeps its current 5 attempts.
+
+## Next session: do first
+
+- **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
+  settings, the hook and `CLAUDE.md` load from the folder the session starts in.
+  The Claude app may ask you to trust the folder; hooks don't run until you do.
+- **Confirm the Phase 2 hook fires live:** make a harmless `.py` edit and check that
+  the status message "ruff + pytest after .py edit" appears. Phase 2's checks were
+  run by piping the hook's JSON into the script, because this session started
+  before `.claude/settings.json` existed.
 
 ## Open questions
 
