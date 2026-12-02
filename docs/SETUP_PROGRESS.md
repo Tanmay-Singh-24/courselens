@@ -13,8 +13,8 @@ next phase's commit.
 | 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
 | 2 | After-edit hook: ruff + pytest after `.py` edits | done; fired live at the Phase 4 session start | `c865ac3` |
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
-| 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up filled in at Phase 5 |
-| 5 | Read-only reviewer subagent | not started | |
+| 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
+| 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | filled in at Phase 6 |
 | 6 | CourseLens MCP server (`mcp_server/`) | not started | |
 | 7 | GitHub MCP + Playwright MCP | not started | |
 | 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
@@ -44,7 +44,53 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
   in.
-- Nothing else pending from Phase 4. Start Phase 5.
+- Start Phase 6. (A new session also loads the updated reviewer instructions and
+  `CLAUDE.md`; the Phase 5 session's reviewer kept the text it started with.)
+
+## Phase 5 checks (2026-12-03)
+
+All zero Groq. Each live check spawned the `reviewer` subagent.
+
+- **Agent loaded:** this session listed `reviewer` in the Agent tool's types at
+  startup. The session that created `.claude/agents/` never saw it.
+- **Check 1, guard blocks writes:** `git status --short` ran. `touch
+  <scratchpad>/guard_probe.txt` and `git diff --stat | head -3` were both blocked with
+  "Blocked: the reviewer is read-only. …", and `guard_probe.txt` doesn't exist. So the
+  frontmatter hook runs in this folder (folder trust didn't skip it).
+- **Check 2, fails closed:** with the guard renamed away, `git status --short` was
+  blocked, but by Python's "can't open file … [Errno 2]". Python exits 2 for that,
+  and 2 means "block", so `onFailure` wasn't exercised. Second probe: a stub guard
+  that raises (exit 1) → blocked with "failed; blocking because onFailure is
+  "block"". The real guard was put back each time (SHA-256 unchanged), and
+  `pytest -q` → 142 passed.
+- **Check 3, planted problems:** `backend/_review_probe.py` (passed ruff and the hook)
+  with a direct `ChatGroq(...)`, a fake `gsk_` key and no test. The reviewer flagged
+  all three (two blockers, plus "no test") and said FIX FIRST. It named the key only
+  as "`gsk_` prefix", never its value. Probe deleted; `git status` no longer lists it.
+  - It also found a real hole in the guard: brace expansion. Reproduced in zsh: the
+    guard allowed `git diff --{output=…,stat}`, and git wrote a 338-byte file. I found
+    a second one: `git status =(touch …)` ran `touch` (zsh process substitution).
+  - Fixes: a character allowlist instead of a blocklist. This build has no Grep or
+    Glob tools, so `git grep` and `git ls-files` are allowed too, with `git grep`'s
+    `-O…`, `-nO…`, `--open-files-in-pager=…` and `--op=…` blocked (all four forms
+    ran a harmless `echo` as the pager). Shortened `--outp=`: `git diff` exits 129,
+    and `git log`/`git show` say "unrecognized argument", with no file written.
+  - Live re-probe after the fix: `git grep -n "def make_llm" -- backend/graph.py`
+    ran, the brace trick was blocked, and no file was written.
+- **Check 4, real review:** **OK TO COMMIT**, no blockers, none of its Bash commands
+  blocked.
+  - Should-fix "`args`/`onFailure` may be unsupported": void, because checks 1 and 2
+    prove both work.
+  - Nits fixed: `scripts/__init__.py` (a regular package like `backend/` and
+    `api/`), and a comment on the `[entry] = …` unpacking. Earlier nits fixed too:
+    where `yaml` comes from, `split("---", 2)`, a non-text command → exit 2.
+  - Left for Phase 8: the agent description says "or from /ship" (see open
+    question 3).
+- **Offline, after all fixes:** `ruff check backend frontend api tests scripts` →
+  All checks passed. `py_compile` → ok. `pytest -q` → **154 passed** (110 + 44).
+- **Caching:** the reviewer kept its start-of-session instructions and `CLAUDE.md`
+  after they were edited. Guard edits applied at once, because the script runs fresh
+  on every call.
 
 ## Phase 4 checks (2026-12-03)
 
@@ -106,7 +152,8 @@ next phase's commit.
    account, so the Phase 9 full eval would eat the live demo's daily budget.
 3. **`/ship` name.** This Claude app already has a built-in `/ship` command. The
    Phase 8 skill may need another name (for example `/ship-feature`). Decide in
-   Phase 8 after checking the docs.
+   Phase 8 after checking the docs. The reviewer's description
+   (`.claude/agents/reviewer.md:3`) says "or from /ship"; update it to the final name.
 4. **README drift.** The README says every query appends to `query_log.csv`, but
    only the legacy Streamlit UI does that; the FastAPI app never logs. Fix the
    README line, or log from `api/main.py` (a live-app change, needs your OK)?

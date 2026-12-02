@@ -31,7 +31,7 @@ jobs:
           pip install --quiet -r requirements.txt pytest ruff
 
       - name: Lint (ruff)
-        run: ruff check backend frontend api tests
+        run: ruff check backend frontend api tests scripts
 
       - name: Compile check
         run: python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py

@@ -14,7 +14,8 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
-- `.claude/`: hook wiring `settings.json`, skills in `skills/` (`/eval`)
+- `.claude/`: hook wiring `settings.json`, skills in `skills/` (`/eval`), the read-only `reviewer` subagent in `agents/`
+- `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`)
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
 - `frontend/app.py`: old Streamlit UI, not deployed
@@ -24,10 +25,11 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 
 ## Checks (offline, run any time)
 - Tests: `venv/bin/python -m pytest -q`
-- Lint: `venv/bin/ruff check backend frontend api tests`
+- Lint: `venv/bin/ruff check backend frontend api tests scripts`
 - Compile: `venv/bin/python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py`
 - CI (`.github/workflows/ci.yml`) runs the same three with a dummy Groq key.
 - A hook (`.claude/settings.json` → `scripts/after_edit.sh`) runs ruff on the file and the full pytest suite after every `.py` edit. If it reports a failure, fix it before moving on.
+- Review: before committing, ask the `reviewer` subagent to review the uncommitted changes. It is read-only (its Bash is limited to `git diff/log/show/status/grep/ls-files`), costs no Groq, and ends with `VERDICT: FIX FIRST` or `OK TO COMMIT`.
 
 ## Evals (these call real Groq)
 - Full run: `venv/bin/python -m backend.evals.run_evals` (both grader modes, about 139 Groq calls and 105k–165k tokens). At most once in the whole setup build (Phase 9), and only after the user says yes.

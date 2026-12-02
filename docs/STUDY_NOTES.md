@@ -410,3 +410,127 @@ make every fake run exit 1, and a `/ship` dry run would stop for nothing. So fak
 call `_compare(..., flag_drops=False)` and print a banner that the numbers mean nothing
 (`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:173`).
 </details>
+
+---
+
+## Phase 5 — Read-only reviewer subagent
+
+### 1. What it is
+A subagent is a separate Claude with its own instructions and its own short tool
+list. The main session hands it a task and gets a report back. Ours, `reviewer`,
+reviews the uncommitted diff against the CLAUDE.md rules and ends with
+`VERDICT: FIX FIRST` or `OK TO COMMIT`. It can't change anything: it has no edit
+tools, and a hook blocks every Bash command except one read-only git command.
+
+### 2. Why we added it
+A second look before every commit, at zero Groq cost, that checks this project's own
+rules (Groq calls go through `make_llm()`, no keys, nothing from `chroma_store/`, a
+test for new behaviour), not just generic style. It must be read-only so a review
+can never change what it is reviewing, and so Phase 8's `/ship` can run it without
+anyone watching.
+
+### 3. How it works, step by step
+1. **The agent file** (`.claude/agents/reviewer.md`; format checked against
+   code.claude.com/docs/en/sub-agents):
+   - line 4, `tools: Read, Grep, Glob, Bash`: no Edit, Write or NotebookEdit, so it
+     can't edit files, and no `Agent`, so it can't start subagents of its own.
+   - line 5, `model: inherit`: it runs on the session's model.
+   - lines 6-13: a PreToolUse hook with matcher `Bash`, so the guard runs before every
+     Bash command the reviewer tries. It applies only while this subagent runs.
+   - lines 16-23 say what Bash may do. Section 1 (line 28) finds the change, section 2
+     (line 38) has the nine checks, and section 3 (line 77) is the fixed report shape.
+     Lines 54-57: report a secret's file, line and kind, never its value.
+   - Custom subagents get the CLAUDE.md files but not the conversation, so the task
+     prompt must say what to review.
+2. **Why keep Bash, and why a hook** (code.claude.com/docs/en/sub-agents). Without
+   Bash it can't run `git diff`, so it can't see the change. But nothing else limits
+   Bash for a subagent:
+   - the docs' own code-reviewer example can change files through Bash;
+   - a `disallowedTools` entry like `Bash(git push *)` removes the whole Bash tool;
+   - `permissionMode` is ignored when the main session runs in auto, acceptEdits or
+     bypassPermissions mode, and we run auto.
+   So a hook is the one thing that limits what Bash can do.
+3. **Hook wiring** (lines 11-13; code.claude.com/docs/en/hooks): exec form. `command`
+   is the venv's Python and `args` is the guard script. With `args`, Claude Code fills
+   in `${CLAUDE_PROJECT_DIR}` and runs it with no shell. A PreToolUse hook that exits 2
+   blocks the call, and its stderr is the reason the reviewer sees. Any other non-zero
+   exit code, or a hook that can't start, is a non-blocking error, so the command runs.
+   `onFailure: block` (Claude Code v2.1.295+) blocks in those cases too: fail closed.
+4. **The guard** (`scripts/reviewer_guard.py`):
+   - line 15: only `git diff`, `log`, `show`, `status`, `grep` and `ls-files`.
+   - line 22, `SAFE_CHARS`: an allowlist. A command may contain only letters, digits,
+     spaces, quotes and `- _ . / : = @ ~ , + %`. Everything else is blocked:
+     `; & | < > $`, backtick and newline (chain, redirect, substitute), `{ }` (brace
+     expansion), `( )` (zsh's `=(cmd)`), globs and `\`.
+   - line 27 and `is_unsafe_option` (lines 37-43): `--output` makes git write a file,
+     `--ext-diff` runs an external program, and `git grep -O` opens the matches in a
+     program. git accepts `--op` as short for `--open-files-in-pager` and `-nO` as
+     `-n -O`, so the guard blocks any word starting with `--op` and any single-dash
+     word containing `O`. `git diff`, `log` and `show` reject shortened options like
+     `--outp=` (checked on git 2.54.0), so the exact `--output` prefix is enough there.
+   - `is_allowed` (lines 46-56): the allowlist, then `shlex.split` (unbalanced quotes
+     block), then the first word must be `git`, the second an allowed subcommand, and
+     no word may be an unsafe option.
+   - `main` (lines 59-69): reads the JSON on stdin. Any error while reading or
+     checking exits 2. Allowed exits 0. Otherwise it prints the reason and exits 2.
+5. **Why an allowlist: the reviewer found a hole in its own guard.** The first version
+   listed the dangerous characters (`; & | < > $`, backtick, newline). During live
+   check 3 the reviewer pointed out that `git diff --{output=out.txt,stat}` contains
+   none of them, and zsh, the shell the Bash tool uses, expands it to
+   `--output=out.txt --stat`. I proved it: the guard allowed it, and git wrote a
+   338-byte file. `git status =(touch x)` was a second hole: zsh's `=(…)` ran `touch`.
+   Listing what is safe, not what is dangerous, also blocks the tricks nobody has
+   thought of yet.
+6. **Search.** This Claude Code build has no Grep or Glob tools (the reviewer got
+   "No such tool available"), so the guard also allows `git grep` and `git ls-files`.
+7. **Tests** (`tests/test_reviewer_guard.py`, 44 tests): 11 allowed reads (line 20),
+   27 blocked writes and tricks, including both zsh holes (line 34), 4 tests that run
+   the script the way Claude Code does, with JSON on stdin and the exit code checked
+   (lines 85-103), and 2 tests on the agent file's YAML (lines 111-124). The YAML tests
+   can't prove that Claude Code honours those fields. The live checks do.
+8. **When Claude Code reads these files.** A brand-new `.claude/agents/` folder wasn't
+   visible in the session that created it: three tries, one after a 60 s wait, all
+   said "Agent type 'reviewer' not found". The next session listed it at startup.
+   Also, the agent's instructions and CLAUDE.md are read when the session starts.
+   After I edited them, the reviewer in the same session still had the old text. The
+   guard script runs fresh on every call, so guard fixes took effect at once.
+
+### 4. Interview answer (one sentence)
+"I added a read-only reviewer subagent that checks each diff against the project's
+own rules before a commit, and since nothing else can limit a subagent's Bash, a
+PreToolUse hook allows only one read-only git command built from an allowlist of
+plain characters, with `onFailure: block` so a crashed guard blocks rather than
+lets the command through."
+
+### 5. What could go wrong
+The hook lives in the agent file's frontmatter, and the docs say a project subagent's
+frontmatter hooks run only if this exact folder is trusted (trusting a parent folder
+isn't enough). If it isn't trusted, the hook is skipped silently, with only a
+debug-log entry, and the reviewer gets unrestricted Bash while everything looks
+normal. Handling: live check 1 is the proof that it runs here: `touch` was blocked
+with the guard's own message, and the file doesn't exist. Re-run that probe after
+cloning into a new folder. A second trap: check 2 (rename the guard away) passed for
+the wrong reason. Python exits 2 when it can't open a script, and 2 means "block", so
+that check said nothing about `onFailure`. A stub guard that crashes with exit 1 did
+test it.
+
+### 6. Self-check
+**Q1. Why not just leave Bash out of `tools`?**
+<details><summary>Answer</summary>
+
+Without Bash the reviewer can't run `git diff` or `git status`, so it can't see what
+changed. Read shows a file, not what changed in it since the last commit. And Claude
+Code has no other way to allow only some Bash commands for a subagent: a
+`disallowedTools` pattern removes all of Bash, and `permissionMode` is ignored in
+auto mode. So we keep Bash and guard it with a hook.
+</details>
+
+**Q2. What happens if `venv/bin/python` is missing, for example on a fresh clone?**
+<details><summary>Answer</summary>
+
+The hook can't start. By default that is a non-blocking error, so the Bash command
+would run unguarded. `onFailure: block` turns it into a block, so the reviewer just
+can't use Bash until the venv exists. The `onFailure` path was proved live with a stub
+guard that crashes with exit 1: "failed; blocking because onFailure is "block"". The
+missing interpreter itself wasn't tested.
+</details>
