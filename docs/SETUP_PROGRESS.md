@@ -11,8 +11,8 @@ next phase's commit.
 |---|---|---|---|
 | 0 | Read the repo, estimate Groq cost, create this file | done | `376055f` |
 | 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
-| 2 | After-edit hook: ruff + pytest after `.py` edits | done (awaiting review); live firing to confirm at next session start | filled in at Phase 3 |
-| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, 429 handling | not started | |
+| 2 | After-edit hook: ruff + pytest after `.py` edits | done; live firing to confirm at next session start | `c865ac3` |
+| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done (awaiting review) | filled in at Phase 4 |
 | 4 | `run_evals --quick` + `/eval` skill | not started | |
 | 5 | Read-only reviewer subagent | not started | |
 | 6 | CourseLens MCP server (`mcp_server/`) | not started | |
@@ -64,6 +64,11 @@ next phase's commit.
 4. **README drift.** The README says every query appends to `query_log.csv`, but
    only the legacy Streamlit UI does that; the FastAPI app never logs. Fix the
    README line, or log from `api/main.py` (a live-app change, needs your OK)?
-5. **Stale eval cache.** `backend/evals/.cache.json` (gitignored) holds one answer
+5. **Fake evals vs the real baseline (Phase 4).** FakeLLM's grader always says
+   "relevant", so under `FAKE_LLM=1` off-corpus questions get answered and refusal
+   accuracy reads 0%. If `/eval` compares a fake run with the real `results.md`, it
+   will report false drops, and a `/ship` dry run would stop at step 3. Proposal:
+   `/eval` labels a FAKE_LLM run "wiring check only" and skips the drop comparison.
+6. **Stale eval cache.** `backend/evals/.cache.json` (gitignored) holds one answer
    from July, made by a model Groq has since retired; the cache key ignores the
    model. Use `--no-cache` for the Phase 9 run?

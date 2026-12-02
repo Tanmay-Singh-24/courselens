@@ -16,6 +16,7 @@ esac
 
 # A dummy key, like CI: tests are offline, and this hook can never spend real Groq quota.
 export GROQ_API_KEY=dummy_hook_key
+unset FAKE_LLM LLM_CACHE QUOTA_GUARD   # tests check default behaviour; dev flags mustn't leak in
 
 if ! out=$(venv/bin/ruff check "$file" 2>&1); then
   echo "ruff failed on $file:" >&2

@@ -10,6 +10,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/config.py`: every setting and feature flag, including the Groq model IDs
 - `backend/store.py`: Chroma vector store and local fastembed embeddings
 - `backend/retry.py`: the one retry helper used by every Groq call
+- `backend/dev_llm.py`: dev-only fake chat model and reply cache (loaded only when `FAKE_LLM` or `LLM_CACHE` is set)
 - `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
@@ -37,7 +38,10 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - Before running anything that calls real Groq, tell the user the estimated number of calls and wait for an OK.
 - Calls Groq: `/api/ask` (2 calls, about 2k tokens for a first question), ingestion (Whisper, vision captions), the Course Map for sources without cached concepts, the eval harness.
 - No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite.
-- For workflow testing use `FAKE_LLM=1` (built in Phase 3; not there yet).
+- Dev flags (`backend/config.py`), all off by default and never set on Render:
+  - `FAKE_LLM=1`: canned replies, zero Groq calls (ingestion is blocked). Use it for all workflow testing: hooks, MCP, `/ship` dry runs. Its answers and scores only prove the wiring works, never quality.
+  - `LLM_CACHE=1`: an identical request (model + params + messages) is answered from `.llm_cache/`. Delete that folder to reset.
+  - `QUOTA_GUARD=1`: on a 429, retry at most 2 times, then stop with "Groq quota hit, try again later".
 
 ## Rules
 - Explain every line: the user must be able to explain every file in an interview, each line in one sentence. Simple beats clever. Small files, one job each.

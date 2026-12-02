@@ -186,9 +186,10 @@ moment of the edit.
    - line 9: `jq` pulls the file path out of the JSON
    - lines 12-15: skip anything that isn't a `.py` file inside this repo (exit 0)
    - line 18: dummy Groq key, so the hook can never spend real quota
-   - lines 20-24: `ruff check` on just the edited file; on failure, print the
+   - line 19: unset the Phase 3 dev flags, so the tests always check default behaviour
+   - lines 21-25: `ruff check` on just the edited file; on failure, print the
      last 40 lines to stderr and exit 2
-   - lines 27-31: the full `pytest -q` suite; on failure, the same
+   - lines 28-32: the full `pytest -q` suite; on failure, the same
 4. **Exit codes** (from the docs): for PostToolUse, exit 2 means "show stderr to
    Claude; the tool already ran". Exit 0 shows Claude nothing. The hook can't undo
    the edit, it can only report.
@@ -223,4 +224,99 @@ fast. A behaviour change can break a test anywhere: changing
 `seconds_to_timestamp` in `backend/config.py` broke a test in
 `tests/test_config_and_store.py`. The suite takes about a second, so running all of
 it is cheap.
+</details>
+
+---
+
+## Phase 3 — Groq safeguards (FAKE_LLM, LLM_CACHE, QUOTA_GUARD)
+
+### 1. What it is
+Three switches, read from environment variables, that change how the app talks to
+Groq during development only. `FAKE_LLM=1` swaps Groq for canned replies,
+`LLM_CACHE=1` replays saved replies for identical requests, and `QUOTA_GUARD=1`
+gives up quickly with a plain message when Groq says "too many requests" (429).
+
+### 2. Why we added it
+Groq's free tier is the scarcest thing in this project. Testing the workflow (hooks,
+MCP server, `/ship`) must cost nothing, re-running the same eval must not pay twice,
+and when the quota runs out a dev run should say so in one sentence instead of
+backing off for minutes.
+
+### 3. How it works, step by step
+1. **Flags** (`backend/config.py:115-127`): each is `os.environ.get(NAME, "0") == "1"`,
+   the same pattern as the existing `ENABLE_*` flags. Unset means off, and Render never
+   sets them.
+2. **One place picks the model** (`backend/graph.py:41-59`, `make_llm`):
+   - `FAKE_LLM` (line 44): return `FakeLLM()`, no Groq client at all.
+   - `QUOTA_GUARD` (line 48): `ChatGroq(..., max_retries=0)`, because the SDK
+     silently retries twice and that would multiply with our retries.
+   - `LLM_CACHE` (line 53): wrap the real model in `CachedLLM`.
+   - No flags: `ChatGroq(model=TEXT_MODEL, temperature=0)`, the exact line that was
+     there before. `backend/dev_llm.py` is imported only inside the `if`s, so the
+     live app never loads it.
+   Every LLM step uses `graph.llm`: rewrite, grade, retry, generate, the eval judge
+   (`run_evals.py:226`) and Course Map concepts (`concept_map.py:31-33`). So this one
+   choice covers all of them.
+3. **FakeLLM** (`backend/dev_llm.py:18-43`): `invoke()` looks at the system prompt
+   to see which step is calling, and replies in the format that step parses: grader
+   JSON, judge JSON, a concept array, the question itself for rewrites, and for
+   generate it echoes the top retrieved chunk with its citation label (line 39). So
+   citations, the grader route and the whole graph run for real; only the words are
+   fake.
+4. **CachedLLM** (`dev_llm.py:46-75`): `cache_key` hashes the model name, its params
+   (temperature, max_tokens, reasoning_effort) and every message with sha256. If
+   `.llm_cache/<key>.json` exists (line 68), return it; otherwise call Groq and save
+   the reply. Changing any of those is a miss. That fixes the old eval cache's flaw:
+   it ignored the model.
+5. **QUOTA_GUARD** (`backend/retry.py:55-59`): inside `call_with_retry`, a
+   `RateLimitError` on attempt index 2 (the third try) is re-raised as a new
+   `RateLimitError` with the message "Groq quota hit, try again later". It keeps the
+   same type, so the eval harness's graceful stop (`run_evals.py:279`) and
+   `errors.friendly_message` still recognise it. Other errors keep the normal 5
+   attempts. Whisper's SDK retries are also turned off in guard mode
+   (`ingest/audio.py:46`).
+6. **FAKE_LLM blocks what it can't fake** (`ingest/audio.py:38`, `ingest/pdf.py:50`):
+   Whisper and vision raise a clear `RuntimeError` instead of calling Groq. A PDF still
+   ingests its text, because figure captioning is best-effort. So `FAKE_LLM=1` means
+   zero Groq calls, full stop.
+7. **Tests** (`tests/test_dev_safeguards.py`, 20 tests): each fake reply goes through
+   the real parser of its step, the whole graph runs with FakeLLM, the cache hits,
+   misses and survives a restart, the guard stops after exactly 3 calls, and with no
+   flags `make_llm()` equals the old `ChatGroq` in all 22 settings.
+
+### 4. Interview answer (one sentence)
+"I added three dev-only environment flags: a prompt-aware fake LLM so workflow tests
+cost zero tokens, a cache keyed on model, params and exact messages so repeat runs
+are free, and a quota guard that stops after two 429 retries with a plain message,
+all behind one `make_llm()` factory that returns the exact production model when no
+flag is set."
+
+### 5. What could go wrong
+FakeLLM recognises steps by phrases in their prompts ("relevance grader", "JSON
+array"...). If someone rewords a prompt, the fake falls through to a generic reply.
+Handling: each fake test feeds the real prompt constant to the fake and the reply to
+the real parser, so rewording a prompt fails a test, and the after-edit hook shows it
+at once. A second risk: under `FAKE_LLM`, opening the Course Map for a *new* source
+would save fake concepts into the committed `media_store/concept_cache.json`. Check
+`git diff` before committing after any fake run.
+
+### 6. Self-check
+**Q1. With no flags set, how do we know the live app's model didn't change?**
+<details><summary>Answer</summary>
+
+`test_no_flags_builds_the_same_groq_model` builds a `ChatGroq` with the exact old
+line and compares all 22 settings with what `make_llm()` returns. We also checked that
+with no flags `backend.dev_llm` is never imported. (Bonus: that test first failed
+because `ChatGroq` stores `temperature=0` as `1e-08`. The hook caught my wrong
+assumption, not a bug in the app.)
+</details>
+
+**Q2. Why re-raise a `RateLimitError` in guard mode instead of a new exception
+class?**
+<details><summary>Answer</summary>
+
+Existing code already handles `RateLimitError`: the eval harness stops a pass
+gracefully and keeps partial results (`run_evals.py:279`), and `friendly_message`
+turns it into a user sentence. A new class would slip past those handlers and crash
+the harness. Same type, clearer message.
 </details>

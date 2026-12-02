@@ -17,6 +17,8 @@ import tempfile
 from backend.config import (
     AUDIO_DIR,
     CHUNK_CHARS,
+    FAKE_LLM,
+    QUOTA_GUARD,
     SEGMENT_SECONDS,
     WHISPER_MAX_BYTES,
     WHISPER_MAX_RETRIES,
@@ -33,11 +35,16 @@ def _client():
     """Lazily build the Groq client (kept out of module import so the pure
     helpers below are importable without the SDK or an API key)."""
     global _groq_client
+    if FAKE_LLM:
+        raise RuntimeError("FAKE_LLM=1 blocks real Groq calls, so audio can't be "
+                           "transcribed. Unset FAKE_LLM to ingest audio.")
     if _groq_client is None:
         from groq import Groq
         # Reads GROQ_API_KEY from the environment. Long timeout: transcription
         # uploads are large and server processing scales with audio length.
-        _groq_client = Groq(timeout=WHISPER_TIMEOUT_S, max_retries=WHISPER_MAX_RETRIES)
+        # QUOTA_GUARD=1 turns off the SDK's own retries so ours is the only layer.
+        retries = 0 if QUOTA_GUARD else WHISPER_MAX_RETRIES
+        _groq_client = Groq(timeout=WHISPER_TIMEOUT_S, max_retries=retries)
     return _groq_client
 
 
