@@ -13,7 +13,7 @@ next phase's commit.
 | 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
 | 2 | After-edit hook: ruff + pytest after `.py` edits | done; fired live at the Phase 4 session start | `c865ac3` |
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
-| 4 | `run_evals --quick` + `/eval` skill | done; `/eval fake` to confirm live at next session start; real quick run not done (needs your yes) | filled in at Phase 5 |
+| 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up filled in at Phase 5 |
 | 5 | Read-only reviewer subagent | not started | |
 | 6 | CourseLens MCP server (`mcp_server/`) | not started | |
 | 7 | GitHub MCP + Playwright MCP | not started | |
@@ -44,15 +44,7 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
   in.
-- **Confirm `/eval` loads live.** Claude Code builds its skill list when a session
-  starts, so the Phase 4 session couldn't call the skill it had just written (the
-  Skill tool answered "Unknown skill: eval"). Type `/eval fake`: it must show up in
-  the `/` menu and run the fake quick eval without asking for approval, then report
-  exit 0 under the "wiring check only" banner.
-- **Real quick run: waiting for your yes.** 18 Groq calls, about 12k–20k tokens.
-  It's optional, but it's the only way to learn whether `--quick` passes on the real
-  model. The 8K tokens-per-minute limit may cause 429s; retries wait them out, and
-  in the worst case the run stops with exit 2.
+- Nothing else pending from Phase 4. Start Phase 5.
 
 ## Phase 4 checks (2026-12-03)
 
@@ -73,6 +65,15 @@ next phase's commit.
   model, refusals routed grade → retry → grade): **18 calls**, 44,533 input chars
   (about 11k input tokens). With Phase 0's 65–500 output tokens per call, that's
   **about 12k–20k tokens** in total.
+- **Real `--quick` run** (your yes, 2026-12-03; the only Groq spend in Phase 4):
+  **exit 0** in 42 s, 18 calls, no 429s. All 6 questions ✓, and all four metrics
+  were 100%, the same as `results.md` (+0 pts). `.cache.json` and `results.md` were
+  unchanged afterwards, and `.llm_cache/` stayed empty.
+- **`/eval fake` ran live** through the Skill tool: the mode reached the body via
+  `$ARGUMENTS`, the run took no approval and ended with exit 0 under the banner,
+  with 0 Groq calls. A new skill is not visible the moment it's written ("Unknown
+  skill: eval" right after writing it), but Claude Code picked it up later in the
+  same session, so no restart is needed.
 
 ## Phase 4 design (as agreed, now built)
 
