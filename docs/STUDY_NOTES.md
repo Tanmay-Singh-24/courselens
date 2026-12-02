@@ -267,7 +267,12 @@ backing off for minutes.
    (temperature, max_tokens, reasoning_effort) and every message with sha256. If
    `.llm_cache/<key>.json` exists (line 68), return it; otherwise call Groq and save
    the reply. Changing any of those is a miss. That fixes the old eval cache's flaw:
-   it ignored the model.
+   it ignored the model. **Proof that a hit never touches the network**
+   (`tests/test_dev_safeguards.py:131-152`): a real `ChatGroq` gets a fake HTTP layer
+   (`httpx.MockTransport`) that records every request it is asked to send. The first
+   call sends one `POST /openai/v1/chat/completions`; the identical repeat sends none.
+   A one-off demo through the real flag (`LLM_CACHE=1` → `make_llm()`) printed
+   "network requests sent: 1" then "0"; with `LLM_CACHE=0` it printed 1 then 1.
 5. **QUOTA_GUARD** (`backend/retry.py:55-59`): inside `call_with_retry`, a
    `RateLimitError` on attempt index 2 (the third try) is re-raised as a new
    `RateLimitError` with the message "Groq quota hit, try again later". It keeps the
@@ -279,9 +284,10 @@ backing off for minutes.
    Whisper and vision raise a clear `RuntimeError` instead of calling Groq. A PDF still
    ingests its text, because figure captioning is best-effort. So `FAKE_LLM=1` means
    zero Groq calls, full stop.
-7. **Tests** (`tests/test_dev_safeguards.py`, 20 tests): each fake reply goes through
-   the real parser of its step, the whole graph runs with FakeLLM, the cache hits,
-   misses and survives a restart, the guard stops after exactly 3 calls, and with no
+7. **Tests** (`tests/test_dev_safeguards.py`, 21 tests): each fake reply goes through
+   the real parser of its step, the whole graph runs with FakeLLM, the cache hits
+   (with zero network requests), misses and survives a restart, the guard stops after
+   exactly 3 calls, and with no
    flags `make_llm()` equals the old `ChatGroq` in all 22 settings.
 
 ### 4. Interview answer (one sentence)

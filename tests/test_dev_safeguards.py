@@ -128,6 +128,30 @@ def test_cache_survives_a_restart(tmp_path):
     assert fresh.calls == 0
 
 
+def groq_over_fake_network(requests):
+    """A real ChatGroq whose HTTP layer is fake: each request is recorded in
+    `requests` and answered with a canned Groq reply. Nothing leaves the machine."""
+    def handle(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={
+            "id": "fake", "object": "chat.completion", "created": 0, "model": TEXT_MODEL,
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": f"reply {len(requests)}"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+    client = httpx.Client(transport=httpx.MockTransport(handle))
+    return ChatGroq(model=TEXT_MODEL, temperature=0, api_key="dummy", http_client=client)
+
+
+def test_repeat_identical_call_makes_zero_network_requests(tmp_path):
+    requests = []
+    cached = CachedLLM(groq_over_fake_network(requests), cache_dir=str(tmp_path))
+    first = cached.invoke(MSGS)
+    assert requests == ["/openai/v1/chat/completions"]   # first call: one request
+    second = cached.invoke(MSGS)
+    assert len(requests) == 1                            # identical repeat: none
+    assert second.content == first.content == "reply 1"
+
+
 def test_any_change_is_a_cache_miss():
     base = cache_key(CountingLLM(), MSGS)
     assert cache_key(CountingLLM(model_name="other"), MSGS) != base

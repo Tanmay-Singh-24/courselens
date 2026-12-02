@@ -12,8 +12,8 @@ next phase's commit.
 | 0 | Read the repo, estimate Groq cost, create this file | done | `376055f` |
 | 1 | `CLAUDE.md` (+ ignore entries in `.dockerignore` / `.gitignore`) | done | `1baa868` |
 | 2 | After-edit hook: ruff + pytest after `.py` edits | done; live firing to confirm at next session start | `c865ac3` |
-| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done (awaiting review) | filled in at Phase 4 |
-| 4 | `run_evals --quick` + `/eval` skill | not started | |
+| 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up filled in at Phase 4 |
+| 4 | `run_evals --quick` + `/eval` skill | not started (blocked on the live hook check below) | |
 | 5 | Read-only reviewer subagent | not started | |
 | 6 | CourseLens MCP server (`mcp_server/`) | not started | |
 | 7 | GitHub MCP + Playwright MCP | not started | |
@@ -44,10 +44,29 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook and `CLAUDE.md` load from the folder the session starts in.
   The Claude app may ask you to trust the folder; hooks don't run until you do.
-- **Confirm the Phase 2 hook fires live:** make a harmless `.py` edit and check that
-  the status message "ruff + pytest after .py edit" appears. Phase 2's checks were
-  run by piping the hook's JSON into the script, because this session started
-  before `.claude/settings.json` existed.
+- **Confirm the Phase 2 hook fires live, before any Phase 4 work** (your review,
+  2026-12-03: `/ship` in Phase 8 must not rely on a hook that has never run live).
+  Phases 2–3 ran it by piping JSON into the script, because those sessions started
+  in `~/VSCode`. Proof that can't be faked: plant a ruff error with Edit (e.g. an
+  unused `import os` in a test file). The hook must block it with "ruff failed on
+  …" without being run by hand; then revert, and the clean edit must pass.
+
+## Phase 4 plan (agreed design, not started)
+
+- `run_evals.py`: `QUICK_IDS = ["A1", "D3", "C1", "C4", "OOC1", "OOC4"]`: audio ×2,
+  slide text, a figure, an obvious refusal and a near-miss refusal. `--quick` and
+  `--full` are mutually exclusive; no flag = today's full run, unchanged.
+- `--quick`: grader ON only, those 6 questions, never writes `results.md`, and skips
+  `.cache.json` (it's keyed by question only, so it would hide code changes). Same
+  when `FAKE_LLM=1`, so fake answers never enter the real cache.
+- Prints Metric | Before (`results.md`, grader ON) | After | Change, flagging drops.
+  Under `FAKE_LLM=1`: a "wiring check only" banner and no drop flags (open question 5,
+  going with the proposal). Exit codes: 0 ok, 1 drop, 2 stopped early at the Groq limit.
+- `.claude/skills/eval/SKILL.md`: `/eval [quick|fake|full]`, default quick. It states
+  the cost and waits for a yes before any real Groq run, and stays model-invocable so
+  Phase 8 can call it.
+- Check: `FAKE_LLM=1 venv/bin/python -m backend.evals.run_evals --quick`, then an
+  offline cost estimate for a real quick run (about 18 calls) before asking you.
 
 ## Open questions
 
