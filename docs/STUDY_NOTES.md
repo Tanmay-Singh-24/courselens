@@ -964,11 +964,12 @@ every deploy, and it was never in git.)
 10. **Tests** (`tests/test_private_library.py`, 21 tests). A throwaway Chroma folder and
     a 4-number keyword embedder make distances predictable, so the search test (line 91)
     can put Alice's chunk nearest to Bob's query and check that Bob still doesn't get
-    it. Two `TestClient`s are two browsers with separate cookie jars (line 193). The
-    `..` case calls `M.media` directly (line 274), because an HTTP client tidies `../`
-    away before sending. One test (line 144) runs a real PDF and audio upload through
-    dispatch and the ingestors and checks where the files land. We broke each guard on
-    purpose (19 of them, one at a time), and a test failed every time.
+    it. Two `TestClient`s are two browsers with separate cookie jars (line 195). The
+    `..` case calls `M.media` directly (line 276), because an HTTP client tidies `../`
+    away before sending. One test (line 144) runs a real PDF and an audio file through
+    dispatch and the ingestors, with only the model calls stubbed, and checks where the
+    files land. We broke each guard on purpose (19 of them, one at a time), and a test
+    failed every time.
 
 ### 4. Interview answer (one sentence)
 "Visitors could see each other's uploads because the app had one shared vector

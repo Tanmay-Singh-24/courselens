@@ -157,8 +157,10 @@ def test_an_uploads_files_land_in_its_own_folder(store, monkeypatch, tmp_path):
     D.ingest_file(str(tmp_path / "talk.mp3"), "talk.mp3", library_id=ALICE)
 
     mine = (tmp_path / "uploads" / upload_folder(ALICE)).resolve()
-    assert len(os.listdir(mine / "figures")) == 1 and len(os.listdir(mine / "audio")) == 1
-    assert not (tmp_path / "public_figures").exists() and not (tmp_path / "public_audio").exists()
+    assert len(os.listdir(mine / "figures")) == 1
+    assert len(os.listdir(mine / "audio")) == 1
+    assert not (tmp_path / "public_figures").exists()
+    assert not (tmp_path / "public_audio").exists()
     stored = [m.get("figure_image_path") or m.get("audio_path") for m in S.get_all(ALICE)["metadatas"]]
     stored = [path for path in stored if path]          # the text chunks have no file
     assert len(stored) == 2
