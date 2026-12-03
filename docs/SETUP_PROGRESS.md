@@ -19,7 +19,7 @@ next phase's commit.
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
 | 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 and its review follow-up as PR #3 (CI passed on both), both merged with merge commits, Render deploy live (`v7.1-web`) | `87b35e8`, follow-up `137737b`, merged as `b4925b4`; review follow-up `2f9fee9` and `da3b21e`, merged as `bde6cc9` |
-| — | Final: cheat sheet, summary, resume bullets, interview Q&A | done; `docs/CHEAT_SHEET.md` and `docs/INTERVIEW_PREP.md`, every number traced to its source (measured, or marked as an estimate); committed locally on `docs/final-wrapup`. Next: you type `/ship-feature` | on `docs/final-wrapup` |
+| — | Final: cheat sheet, summary, resume bullets, interview Q&A | done; `docs/CHEAT_SHEET.md` and `docs/INTERVIEW_PREP.md`, every number traced to its source (measured, or marked as an estimate); shipped through `/ship-feature` as PR #4 (CI passed), merged with a merge commit | `788d1c5` (with `139500e`), merged as `a85d59e` |
 
 ## Baseline (Phase 0)
 
@@ -89,9 +89,17 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: ship the Final (zero Groq).** Type `/ship-feature` on `docs/final-wrapup`
-  (cut from `main` at `bde6cc9`). It holds the PR #3 record, the second review's five
-  nits and the Final. Merge with "Create a merge commit". That completes the setup build.
+- **The setup build is complete.** Phases 0–9 and the Final shipped as PRs #1 to #4.
+- **Next: ship the README update (zero Groq).** Type `/ship-feature` on
+  `docs/readme-v7.1` (cut from `main` at `a85d59e`). It holds:
+  - the README brought up to v7.1 (private uploads, the Claude Code docs, the web UI's
+    instrumentation as it really is);
+  - this record;
+  - PR #4's two nits.
+
+  Wait for the PR's green check before merging (PR #3 and #4 were merged before CI
+  finished), then merge with "Create a merge commit".
+- **Done: PR #4 merged (section below).**
 - **Done: the Final (section below).**
 - **Done: PR #3 merged and deployed (section below).**
 - **Done: PR #2 merged and deployed (section below).**
@@ -108,6 +116,26 @@ next phase's commit.
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Final shipped (2026-12-03)
+
+- `/ship-feature` (real run): branch `docs/final-wrapup`, 2 commits (`139500e`,
+  `788d1c5`), pushed after your yes. The reviewer said OK TO COMMIT with 2 cosmetic
+  nits. Zero Groq.
+- PR: https://github.com/Tanmay-Singh-24/courselens/pull/4
+- You merged with "Create a merge commit" at 17:42:52Z: merge commit `a85d59e` (parents
+  `bde6cc9` and `788d1c5`), so every phase hash in this file is still valid.
+- CI (`test`): as with PR #3, the merge came before the PR's run had finished. That run
+  passed at 17:43:18Z, and the run on `main` for `a85d59e` passed at 17:44:15Z.
+- `/api/health` at 17:44:00Z: `ok`, build `v7.1-web`. Nothing deployed changed, but the
+  merge still redeploys the same app, and like every deploy, that clears visitors'
+  uploads. That check came 68 s after the merge, so it may have reached the old
+  instance.
+- Cleanup: you deleted the four merged branches, locally and on GitHub, and restored
+  `chroma_store/` to the committed demo.
+- PR #4's two nits, fixed on `docs/readme-v7.1`: `docs/STUDY_NOTES.md`'s Final
+  "What could go wrong" rewrapped, and the resume sub-item in `docs/INTERVIEW_PREP.md`
+  starts lowercase like the others.
 
 ## Final (2026-12-03): cheat sheet and interview prep
 
@@ -777,9 +805,12 @@ All zero Groq. Each live check spawned the `reviewer` subagent.
 3. **Resolved in Phase 8.** **`/ship` name.** The skills docs say the bundled `ship`,
    `ship-local` and `steward` win and a project skill with that name isn't loaded, so
    the skill is `/ship-feature`. The reviewer's description now says so.
-4. **README drift.** The README says every query appends to `query_log.csv`, but
-   only the legacy Streamlit UI does that; the FastAPI app never logs. Fix the
-   README line, or log from `api/main.py` (a live-app change, needs your OK)?
+4. **Resolved (README update, 2026-12-03): the README line is fixed.** **README
+   drift.** The README said every query appends to `query_log.csv` and shows its
+   retrieval-attempt count, but only the legacy Streamlit UI does either; the FastAPI
+   app shows latency and tokens and never logs. The README now says exactly that.
+   Logging from `api/main.py` was not added: it's a live-app change, and still yours
+   to ask for.
 5. **Resolved in Phase 4, as proposed.** **Fake evals vs the real baseline.** FakeLLM's grader always says
    "relevant", so under `FAKE_LLM=1` off-corpus questions get answered and refusal
    accuracy reads 0%. If `/eval` compares a fake run with the real `results.md`, it

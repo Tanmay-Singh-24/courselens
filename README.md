@@ -16,13 +16,14 @@ RAG backbone expanded to cross modalities and to cite its sources by timestamp.
 - 🧠 **Corrective-RAG grader** — grades retrieval relevance, retries with a reformulated query, and refuses deterministically instead of trusting the generator's judgment
 - 📊 **Measured, not vibes** — an eval harness with retrieval hit-rate, groundedness, and a grader ablation
 - 🗺️ **Course Map** — an interactive concept graph over your whole course, with bridges where two lectures meet
+- 🔒 **Private uploads** — each browser sees the shared demo library plus only its own files, with no login
 - ⚙️ **Instrumented** — per-query latency + token usage
 
-> **Status: V7** — audio + PDF (text & figures) ingestion, a
+> **Status: V7.1** — audio + PDF (text & figures) ingestion, a
 > **corrective-RAG grader** (retry-then-refuse), an **eval harness** (hit-rate,
 > groundedness, grader ablation), **per-query instrumentation** (latency + tokens),
-> a **Course Map** concept graph, and a responsive **web frontend** (FastAPI + plain
-> JS) that replaced the original Streamlit UI. See
+> a **Course Map** concept graph, a responsive **web frontend** (FastAPI + plain
+> JS) that replaced the original Streamlit UI, and **private uploads** per browser. See
 > [`BUILD_PLAN.md`](BUILD_PLAN.md) for the roadmap, [`DEVLOG.md`](DEVLOG.md) for the
 > build history, and [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md) for a plain-language
 > explanation.
@@ -38,7 +39,7 @@ flowchart TD
         P["PDF"] --> T2["Page-text chunks"]
         P -->|figures → vision caption| T3["Figure-caption chunks"]
     end
-    T1 --> E["HF embeddings"]
+    T1 --> E["MiniLM embeddings<br/>(fastembed, ONNX)"]
     T2 --> E
     T3 --> E
     E --> V[("ChromaDB")]
@@ -114,8 +115,11 @@ bold purple **bridges** link related ideas across different sources. Click a con
 for related ideas, the passages where it comes up (playable), and a one-click
 "Ask CourseLens about it".
 
-The sidebar **Library** reads from the vector store, so it shows everything
-you've ingested, including after a page refresh or in a later session.
+The sidebar **Library** reads from the vector store: the demo library plus
+everything you've uploaded in this browser, including after a page refresh or in a
+later session. Uploads are private to the browser that added them. Each browser gets
+a random id in an HttpOnly cookie, with no login, and another browser never sees
+your files.
 
 **API:** `GET /api/health`, `GET /api/library`, `POST /api/ask`, `POST /api/ingest`,
 `POST /api/ingest/youtube`, `GET /api/course-map`, `GET /api/concept?name=`.
@@ -180,15 +184,32 @@ calls, runs in seconds):
 pytest -q
 ```
 
-Every push runs **lint (ruff) → compile → tests** via GitHub Actions
-([`ci.yml`](.github/workflows/ci.yml)); a [`Jenkinsfile`](Jenkinsfile) defines the
-same gate for a Jenkins server.
+Every pull request and every push to `main` runs **lint (ruff) → compile → tests**
+via GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)); a
+[`Jenkinsfile`](Jenkinsfile) defines the same gate for a Jenkins server.
+
+## Developing with Claude Code
+
+The repo carries a Claude Code setup that keeps an AI coding agent safe and cheap to
+work with:
+- **Rules:** project rules in [`CLAUDE.md`](CLAUDE.md).
+- **A test gate:** lint and the test suite run after every Python edit Claude makes.
+- **Review:** a read-only reviewer subagent.
+- **Free testing:** a fake-LLM mode, so workflow tests make no Groq calls.
+- **Tools:** an MCP server for the course library, plus GitHub's (read-only) and
+  Playwright's.
+- **Shipping:** a `/ship-feature` command that runs every check and stops at the pull
+  request, because merging is the deploy.
+
+Start with [`docs/CLAUDE_WORKFLOW.md`](docs/CLAUDE_WORKFLOW.md) (how it fits together)
+and [`docs/CHEAT_SHEET.md`](docs/CHEAT_SHEET.md) (commands and numbers on one page).
+[`docs/STUDY_NOTES.md`](docs/STUDY_NOTES.md) explains each piece.
 
 ## Instrumentation
 
-Every query displays its **latency, total token usage, and retrieval-attempt count**
-in the UI, and appends a row to `query_log.csv` — cheap observability for tuning
-and cost tracking.
+Every answer in the web UI shows its **latency and total token usage** — cheap
+observability for tuning and cost tracking. The legacy Streamlit UI also shows the
+retrieval-attempt count and appends a row to `query_log.csv`; the web API doesn't log.
 
 Per-turn cost is bounded: the conversation history sent to the model is capped
 (`MAX_HISTORY_MESSAGES` in [`backend/config.py`](backend/config.py), default 10
@@ -209,8 +230,9 @@ embeddings run on ONNX Runtime (fastembed) instead of PyTorch.
    every 5 minutes keeps it always on; Render's 750 free hours a month cover a
    full month of one service.
 
-Uploads live on the container's disk, so they reset on each redeploy; the demo
-library is built into the image and is always there.
+Uploads are private to the browser that added them and live on the container's disk,
+so they reset on each redeploy; the demo library is built into the image and is always
+there.
 
 ## Deploy (Docker)
 
@@ -249,6 +271,8 @@ A `HEALTHCHECK` polls `/api/health`. YouTube ingestion is off by default in cont
 
 - **Persistent storage** — free container hosts have ephemeral disks; back the vector store
   with a hosted store (Chroma Cloud / Qdrant) so libraries survive restarts.
+- **Delete an upload** — a button to remove your own files; today they stay until the
+  disk resets.
 - **Streaming answers** — token-by-token generation for snappier responses.
 - **Video ingestion** — sample on-screen slide frames, not just the audio track.
 - **Larger eval set + CI eval gate** — expand the gold set and fail the build if
