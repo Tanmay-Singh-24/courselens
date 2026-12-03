@@ -671,34 +671,47 @@ spends Groq: GitHub is a different API, and Playwright points at the fake-mode a
 ### 3. How it works, step by step
 1. **The GitHub entry** (`.mcp.json:11-19`) is `type: http` with a `url`, not a
    command, because GitHub runs the server. Claude Code would read an entry without
-   `type` as stdio, so `test_every_server_has_a_type` (`tests/test_mcp_config.py:22`)
+   `type` as stdio, so `test_every_server_has_a_known_type` (`tests/test_mcp_config.py:25`)
    checks it.
-2. **The token never touches the repo.** The header is `"Bearer
-   ${GITHUB_PERSONAL_ACCESS_TOKEN}"` (line 15). Claude Code fills in `${VAR}` from its
-   own environment when it starts the server. The value lives in the macOS Keychain and
-   reaches the environment through one `export` line in `~/.zshrc`. Two tests guard
-   it: line 28 fails on anything shaped like a GitHub or Groq key, and line 33 requires
-   the exact placeholder. If the variable is unset, Claude Code sends the literal text
-   and GitHub answers `400`, so the server fails loudly.
+2. **The token never touches the repo or the environment.** `"headersHelper": "sh
+   scripts/github_mcp_headers.sh"` (line 18) is a command Claude Code runs on every
+   connect, from the project folder. The script reads the Keychain item with `security
+   find-generic-password -s courselens-github-mcp -w` (`scripts/github_mcp_headers.sh:9`)
+   and prints `{"Authorization": "Bearer …"}` (line 16). Claude Code merges that into
+   the static headers. A missing or empty item exits `1` with a message on stderr and
+   prints nothing (lines 10-13), so no half-built header goes to GitHub.
+   The first version used `"Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"` with an `export`
+   in `~/.zshrc`. That fails in the desktop app: it passed `PATH` from the shell but
+   not other exports such as `ZSH` (the follow-up checked the running processes). A
+   helper couldn't read that variable either: Claude Code removes credential-named
+   variables from a project helper's environment, and its docs say to read from a
+   credential store. The helper only runs once this exact folder is trusted. Tests: line 31 fails on anything shaped like a
+   GitHub or Groq key in `.mcp.json` or the script; line 37 makes the helper the only
+   source of `Authorization`; lines 53 and 59 run the script against a stand-in
+   `security` (never the real Keychain) and check the header, then the failure.
 3. **Read-only twice over.** The token is fine-grained: this one repo, read-only
-   permissions. Separately, `X-MCP-Readonly: true` (line 16) makes the server leave out
-   every write tool, so Claude never even sees `create_pull_request` (that's what
-   GitHub's docs say; the follow-up checks the live tool list).
-   `X-MCP-Toolsets` (line 17) limits it to context, repos, issues, pull_requests and
+   permissions. Separately, `X-MCP-Readonly: true` (line 15) makes the server leave out
+   every write tool, so Claude never even sees `create_pull_request`. Checked live: the
+   server offers 29 tools, every one marked `readOnlyHint: true`, and Claude Code lists
+   28. The one it leaves out, `ui_get`, is marked `_meta.ui.visibility: ["app"]`: it
+   feeds MCP Apps UIs, not the model.
+   `X-MCP-Toolsets` (line 16) limits it to context, repos, issues, pull_requests and
    actions. Fewer tools means less of Claude's context spent on tool descriptions.
 4. **The Playwright entry** (`.mcp.json:20-31`): `npx -y @playwright/mcp@0.0.86`.
    `-y` skips npx's "install?" prompt. The version is pinned, so a new release can't
    change behaviour under us (`test_playwright_is_pinned_headless_and_isolated`, line
-   44). `--browser chrome` uses the installed Chrome, so there's no browser download.
+   72). `--browser chrome` uses the installed Chrome, so there's no browser download.
    `--headless` means no window. `--isolated` keeps the profile in memory: no cookies
    or logins survive between sessions. `--output-dir` sends snapshots and unnamed
    screenshots to `.playwright-mcp/`, which is in `.gitignore` and `.dockerignore`.
 5. **The deny rule** (`.claude/settings.json:3`). `browser_run_code_unsafe` runs
    arbitrary Playwright code in the server's Node process; Playwright's own docs call
    it RCE-equivalent. The server still offers it (25 tools in the probe), but Claude
-   Code's permission check refuses it before it runs. Deny rules use the
-   `mcp__<server>__<tool>` name; the exact tool name came from the real 0.0.86 server's
-   tool list, so the rule can't silently match nothing. Line 52 of the test keeps the
+   Code leaves denied tools out of what Claude is given: a live session listed 24
+   Playwright tools, and ToolSearch couldn't find this one, so a call can't even be
+   attempted (inferred from the count; the rule wasn't switched off to confirm). Deny
+   rules use the `mcp__<server>__<tool>` name; the exact tool name came from the real
+   0.0.86 server's tool list, so the rule can't silently match nothing. Line 80 of the test keeps the
    rule from being dropped.
 6. **A fake-mode app to test against** (`.claude/launch.json`). `courselens-fake` runs
    `env FAKE_LLM=1 GROQ_API_KEY=dummy_fake_llm_only venv/bin/uvicorn api.main:app
@@ -706,7 +719,7 @@ spends Groq: GitHub is a different API, and Playwright points at the fake-mode a
    (`backend/config.py:34`), so the dummy key wins over `.env`, and `FAKE_LLM` makes
    every model call fake. Typing a question through Playwright gave a `[FAKE_LLM]`
    answer with "0 tokens" in the trace. `test_servers_that_run_the_app_are_fake_only`
-   (line 57) fails if either argument is removed, or if `courselens` loses its
+   (line 85) fails if either argument is removed, or if `courselens` loses its
    `FAKE_LLM`. Fake mode isn't side-effect free, though: a PDF's text still ingests, and
    a Course Map over a new source writes fake concepts to
    `media_store/concept_cache.json`, a committed file. Don't commit those.
@@ -723,19 +736,22 @@ spends Groq: GitHub is a different API, and Playwright points at the fake-mode a
 ### 4. Interview answer (one sentence)
 "I wired GitHub's hosted MCP server and Playwright's MCP server into the project
 config so the agent can read CI and PRs and click through the real UI. GitHub is
-read-only with a repo-scoped token that only ever appears as an environment
-placeholder, and Playwright is pinned, isolated and pointed at a fake-model copy of
-the app, so neither can write to GitHub or spend LLM quota."
+read-only with a repo-scoped token read from the macOS Keychain at connect time, and
+Playwright is pinned, isolated and pointed at a fake-model copy of the app by
+default, so neither writes to GitHub and UI checks spend no LLM quota."
 
 ### 5. What could go wrong
-The token never reaches Claude Code. A GUI app on macOS doesn't automatically get the
-variables set in `~/.zshrc`. If the desktop app doesn't load the shell environment,
-`${GITHUB_PERSONAL_ACCESS_TOKEN}` stays unexpanded and GitHub returns `400`. Signs:
-`/mcp` warns that the variable is unset, or the `github` server shows as failed.
-Handling: the same request from a terminal with the token set tells a token problem
-from an environment problem, and the follow-up session checks exactly this. A second
-one: the PAT expires (fine-grained tokens have an end date), and the server starts
-failing with `401` weeks later.
+The helper never runs. Claude Code runs a project `headersHelper` only after this
+exact folder's trust dialog is accepted (a parent folder's trust doesn't count).
+Until then it connects with the static headers alone (mcp.md, "Trust a folder before
+its headersHelper runs"), GitHub sees no token, and `github` shows as failed. Signs:
+`github` fails in `/mcp`, but `sh scripts/github_mcp_headers.sh >/dev/null` exits `0`
+in a terminal. Handling: open the session in this folder and accept the trust dialog.
+A second one: the PAT expires (fine-grained tokens have an end date). Weeks later
+GitHub answers `401`, Claude Code re-runs the helper and retries once, then reports
+"rejected the credential from its headersHelper" (both in mcp.md and errors.md). Fix:
+replace the Keychain item (`delete-generic-password`, then `add-generic-password`) and
+reconnect from `/mcp`.
 
 ### 6. Self-check
 **Q1. The token is already read-only. Why also send `X-MCP-Readonly: true`?**

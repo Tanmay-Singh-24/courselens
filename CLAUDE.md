@@ -15,12 +15,12 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
 - `.claude/`: `settings.json` (hook wiring, and a deny rule for Playwright's `browser_run_code_unsafe`), skills in `skills/` (`/eval`), the read-only `reviewer` subagent in `agents/`, `launch.json` (`courselens-fake`: the web app on port 8000 with `FAKE_LLM=1` and a dummy Groq key)
-- `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`)
+- `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`) and `github_mcp_headers.sh` (the `github` server's `headersHelper`)
 - `.mcp.json`: three project MCP servers, all dev-only:
   - `courselens` (`mcp_server/server.py`, stdio, started with `FAKE_LLM=1`). Tools: `library`, `search` (local retrieval with distances) and `ask` (refuses unless `FAKE_LLM=1`). Its command uses relative paths, so start sessions in this folder
-  - `github`: GitHub's hosted server, read-only (`X-MCP-Readonly`), toolsets context, repos, issues, pull_requests, actions. The token comes from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment Claude Code starts with (`.env` is not read for this)
+  - `github`: GitHub's hosted server, read-only (`X-MCP-Readonly`), toolsets context, repos, issues, pull_requests, actions. The token comes from the macOS Keychain (item `courselens-github-mcp`): on each connect Claude Code runs `scripts/github_mcp_headers.sh` as the `headersHelper`, only once this folder is trusted. Not from an environment variable: the desktop app passed `PATH` from your shell but not other `~/.zshrc` exports such as `ZSH`, so an exported token wouldn't arrive
   - `playwright`: `@playwright/mcp@0.0.86` via npx, headless, isolated profile, uses the installed Chrome. Output goes to `.playwright-mcp/` (gitignored)
-- `tests/test_mcp_config.py`: guards `.mcp.json` (no token in it, GitHub read-only, Playwright pinned), the deny rule, and `FAKE_LLM` on `courselens` and `courselens-fake`
+- `tests/test_mcp_config.py`: guards `.mcp.json` (no token in it or the helper, GitHub's token only from the Keychain helper, GitHub read-only, Playwright pinned), the helper's output and its failure without a Keychain item (with a stand-in `security`, never the real Keychain), the deny rule, and `FAKE_LLM` on `courselens` and `courselens-fake`
 - `requirements-dev.txt`: dev-only packages (the `mcp` SDK). CI installs it; the Docker image doesn't
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
@@ -58,7 +58,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 
 ## Rules
 - Explain every line: the user must be able to explain every file in an interview, each line in one sentence. Simple beats clever. Small files, one job each.
-- Secrets: `GROQ_API_KEY` and any GitHub token live only in `.env` or the shell. Never print or commit them; check `git diff --cached` for keys before every commit. `.mcp.json` only ever holds `${GITHUB_PERSONAL_ACCESS_TOKEN}`, never a value; that token must be in the environment Claude Code starts with (the Keychain + `~/.zshrc` line in `docs/SETUP_PROGRESS.md`), since `.env` isn't read for it.
+- Secrets: `GROQ_API_KEY` lives only in `.env` or the shell; the GitHub MCP token lives only in the macOS Keychain (setup in `docs/SETUP_PROGRESS.md`). Never print or commit them; check `git diff --cached` for keys before every commit. `.mcp.json` and `scripts/github_mcp_headers.sh` never hold a token value: the helper reads it from the Keychain at connect time.
 - Playwright screenshots: leave them unnamed, or name them `.playwright-mcp/<name>.png`. A bare name like `shot.png` lands in the repo root.
 - Dependencies: ask before adding any. Dev-only packages go in `requirements-dev.txt`, never `requirements.txt`.
 - The live app must behave exactly as before. Don't change `requirements.txt`, `Dockerfile` or `render.yaml` without approval. Never add torch, transformers or sentence-transformers (Render's 512 MB memory cap).

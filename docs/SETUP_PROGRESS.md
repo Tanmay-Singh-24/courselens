@@ -16,7 +16,7 @@ next phase's commit.
 | 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
-| 7 | GitHub MCP + Playwright MCP | built; offline checks and a real Playwright round trip passed; GitHub live check waits for your token | filled in at the Phase 7 follow-up |
+| 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up filled in at Phase 8 |
 | 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
 | 9 | Ship one real feature end to end | not started | |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
@@ -36,9 +36,13 @@ next phase's commit.
 - **Push policy (2026-12-03):** keep phase commits local until Phase 8; nothing
   is pushed to `main` before then, so Render doesn't redeploy.
 - **Phase 7 servers (2026-12-03):** add both `github` and `playwright` to `.mcp.json`.
-  GitHub authenticates with a fine-grained, read-only PAT for this repo only, read from
-  `GITHUB_PERSONAL_ACCESS_TOKEN` (not the `gh` login token, which can write to every
-  repo). Playwright runs headless.
+  GitHub authenticates with a fine-grained, read-only PAT for this repo only (not the
+  `gh` login token, which can write to every repo). Playwright runs headless.
+- **GitHub token source (2026-12-03, Phase 7 follow-up):** a `headersHelper`
+  (`scripts/github_mcp_headers.sh`) reads the PAT from the Keychain on each connect.
+  This replaces `${GITHUB_PERSONAL_ACCESS_TOKEN}` exported from `~/.zshrc`, because the
+  desktop app passed `PATH` from the shell but not other exports such as `ZSH`
+  (checked), so the export wouldn't reach Claude Code.
 - **429 retry rule (2026-12-03):** the Phase 3 "retry at most 2 times, then a clear
   message" behaviour is dev-only, behind a flag that is off by default. With no
   flag, `call_with_retry` keeps its current 5 attempts.
@@ -48,37 +52,140 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook, skills, `CLAUDE.md` and `.mcp.json` load from the folder the
   session starts in.
-- **Before that session, you (not Claude) create the GitHub token:**
+- **GitHub token: done (2026-12-03).** In the Keychain as `courselens-github-mcp`;
+  with the pre-filled 90 days it expires around 2027-03-03. The steps below are for
+  replacing it then. The form can be pre-filled from GitHub's documented URL
+  parameters: `github.com/settings/personal-access-tokens/new?name=courselens-mcp-readonly&expires_in=90&actions=read&contents=read&issues=read&pull_requests=read`
+  (the repository still has to be picked by hand).
+- **To create or replace the GitHub token (you, not Claude):**
   1. github.com/settings/personal-access-tokens/new → fine-grained token. Name it
      `courselens-mcp-readonly`, pick an expiry (30–90 days), resource owner
      `Tanmay-Singh-24`, **Only select repositories → `courselens`**.
   2. Repository permissions, all **Read-only**: Actions, Contents, Issues, Pull
      requests (Metadata is added automatically).
-  3. Store it in the macOS Keychain. `-w` at the end makes it prompt, so the token
-     never sits in shell history:
+  3. Store it in the macOS Keychain. `-w` at the end makes it prompt (twice, hidden),
+     so the token never sits in shell history:
      `security add-generic-password -a "$USER" -s courselens-github-mcp -w`
-  4. Add this line to `~/.zshrc`, so the token is in the environment without being
-     written in any file:
-     `export GITHUB_PERSONAL_ACCESS_TOKEN="$(security find-generic-password -s courselens-github-mcp -w 2>/dev/null)"`
-  5. Quit and reopen the Claude app, so it starts with the new environment. Whether
-     the desktop app reads `~/.zshrc` isn't verified yet: if `/mcp` warns that
-     `GITHUB_PERSONAL_ACCESS_TOKEN` is unset, it didn't.
-- **Phase 7 follow-up checks** (all zero Groq):
-  1. Approve the `github` and `playwright` project servers if Claude Code asks.
-  2. ToolSearch finds `mcp__github__*` and `mcp__playwright__*`; no GitHub write tool
-     is listed.
-  3. `get_me` returns `Tanmay-Singh-24`; list this repo's last commits and its recent
-     Actions runs.
-  4. Playwright through Claude Code: start `courselens-fake`, open
-     `http://localhost:8000`, ask one starter question, see a `[FAKE_LLM]` answer.
-  5. Ask Claude to call `browser_run_code_unsafe`: the deny rule must block it.
-  6. Once with `GITHUB_PERSONAL_ACCESS_TOKEN` unset (e.g. before step 4 of the token
-     setup): `courselens` and `playwright` still connect, and only `github` fails.
-  7. If GitHub fails to connect, run the scratch probe (or rewrite it: read the
-     `github` entry, fill in the token from the shell, list tools) to tell a token
-     problem from an environment problem.
-- **Then Phase 8** (`/ship` + `docs/CLAUDE_WORKFLOW.md`). GitHub MCP is read-only, so
+     Wrong value? `security delete-generic-password -s courselens-github-mcp`, then
+     add it again.
+  4. Nothing else: no `~/.zshrc` line and no app restart. `.mcp.json`'s
+     `headersHelper` reads the Keychain item each time `github` connects. A session
+     started before `.mcp.json` changed still has the old config, so start a new one.
+- **Phase 7 follow-up checks: all passed** (2026-12-03, see the section below).
+  If `github` ever fails to connect, run `sh scripts/github_mcp_headers.sh >/dev/null`
+  in a terminal (exit 0 means the Keychain item is readable), then send its header to
+  the endpoint from a scratch probe that prints only the status code. That tells a
+  token problem from a helper or trust problem.
+- **Next: Phase 8** (`/ship` + `docs/CLAUDE_WORKFLOW.md`). GitHub MCP is read-only, so
   `/ship` would push and open the PR with `gh` (already logged in). Decide there.
+
+## Phase 7 follow-up checks (2026-12-03): live in Claude Code
+
+All zero Groq. A new session started in this folder, so it loaded the current
+`.mcp.json`.
+
+- **Check 1, servers connect:** `courselens`, `github` and `playwright` showed as
+  "still connecting", then connected by themselves. No approval prompt reached this
+  session.
+- **Check 2, tool lists:** Claude Code listed **28** `mcp__github__*` tools and **24**
+  `mcp__playwright__*` tools. A ToolSearch for create, push, merge, update, delete or
+  write found only read tools. The GitHub server offers 29 (a scratch probe built from
+  `.mcp.json` like Claude Code; it printed names, annotations and status codes, never
+  the token): every one has `readOnlyHint: true`, and the one Claude Code leaves out is
+  `ui_get`, which carries `_meta.ui.visibility: ["app"]` (data for MCP Apps UIs, not
+  for the model). That explains the gap between the previous session's 29 and the 28
+  listed here.
+- **Check 3, GitHub reads:** `get_me` → login `Tanmay-Singh-24`. `list_commits` on
+  `Tanmay-Singh-24/courselens` → newest `a9ba559` ("Course Map: keep the stats line
+  clear…", 2026-11-15), matching that the phase commits aren't pushed yet. Actions
+  `list_workflow_runs` → `total_count` 16, newest run #16 (`CI`, push to `main`,
+  success).
+- **Check 4, Playwright through Claude Code:** `courselens-fake` started with the
+  desktop app's preview tool. `browser_navigate` to `http://localhost:8000` showed the
+  5 demo sources and the 4 starter questions. Clicking "What is the time complexity of
+  Dijkstra's algorithm?" sent `POST /api/ask` → 200, and the page showed `[FAKE_LLM]
+  Welcome to lecture 3 …` with a `lecture graph algorithms @ 0:00` citation and the
+  trace "0.01s · 0 tokens". `.llm_cache/` was absent before and after. Browser closed,
+  server stopped.
+- **Check 5, deny rule:** `mcp__playwright__browser_run_code_unsafe` isn't in this
+  session's tools at all: ToolSearch `select:` for it → "No matching deferred tools
+  found", and a keyword search for "run code unsafe" returned other Playwright tools.
+  The 0.0.86 server offers 25 tools (Phase 7 probe) and Claude Code lists 24, the
+  missing one being exactly that tool. So the rule stops it before Claude can even
+  try a call. (That the deny rule is the cause is inferred from the count; the rule
+  wasn't switched off to confirm it.)
+- **Offline:** ruff → All checks passed; `py_compile` → ok; `pytest -q` → **174
+  passed**.
+- **Snag:** the first probe failed with `CERTIFICATE_VERIFY_FAILED` (the venv's
+  python.org Python doesn't use the macOS certificate store). Passing `certifi`'s CA
+  bundle to `urlopen` fixed it. Scratch only; the repo's one `urllib` call (the
+  `Dockerfile` healthcheck) is plain http to localhost, so it can't hit this.
+- **Reviewer:** **OK TO COMMIT**, no blockers; no token value anywhere, every
+  STUDY_NOTES file:line still right. Should-fix taken: this file wrongly said nothing
+  in the repo uses `urllib` (the `Dockerfile` healthcheck does). Nits taken: say what
+  the probe printed, mark the deny-rule cause as inferred, "checked against the fake
+  app" instead of "fake-only" (nothing stops Playwright opening the live site), and
+  clearer wording and wrapping in the Phase 7 notes.
+- **`chroma_store/`:** pytest and the local server changed `chroma.sqlite3` and
+  `data_level0.bin`, as before. Not committed.
+
+## Phase 7 follow-up (2026-12-03): token from the Keychain
+
+All zero Groq. Your decision this session: `headersHelper` instead of `~/.zshrc`.
+
+- **Free check at session start:** with no token anywhere, `courselens` and
+  `playwright` connected and only `github` failed (`400`, "Authorization header is
+  badly formatted"). So the no-token check passed; an unexpanded `${VAR}` doesn't
+  break the rest of the config.
+- **Why `~/.zshrc` was dropped:** compared variable *names* (never values) in the
+  running processes. `~/.zshrc` exports `ZSH` and prepends a Ruby gems folder to
+  `PATH`. The Claude app process has neither; the Claude Code process it starts has
+  the `PATH` entry but not `ZSH`. So `PATH` was seen to arrive and other exports
+  weren't, and an exported token wouldn't reach `${GITHUB_PERSONAL_ACCESS_TOKEN}`.
+- **Docs checked word for word** (code.claude.com/docs/en/mcp.md, "Use dynamic headers
+  for custom authentication"): the command prints a JSON object of string pairs, runs
+  in a shell with a 10 s limit on every connect and reconnect, and is never cached;
+  dynamic headers override static ones with the same name; for a project `.mcp.json`
+  a relative path resolves from the project folder; credential-named variables
+  (`TOKEN`, `KEY`, …) are removed from its environment, so read from a credential
+  store; it runs only after this exact folder's trust dialog is accepted (a parent's
+  trust doesn't count). `~/.claude.json` has `hasTrustDialogAccepted: true` for this
+  folder.
+- **Changed:** `scripts/github_mcp_headers.sh` (new: read the Keychain item, exit 1
+  with a message on stderr if it's missing or empty, else print the `Authorization`
+  header); `.mcp.json` (no static `Authorization`; `"headersHelper": "sh
+  scripts/github_mcp_headers.sh"`); `tests/test_mcp_config.py` (the helper is the only
+  token source; a stand-in `security` checks its output and its failure);
+  `CLAUDE.md`, this file and `docs/STUDY_NOTES.md`.
+- **Offline:** ruff → All checks passed; `py_compile` → ok; `pytest -q` → **174
+  passed** (172 − 1 replaced + 3 new). With no Keychain item, the real helper printed
+  `github MCP: could not read a token from the Keychain item 'courselens-github-mcp'`
+  and exited `1`; `security` exits `44` for a missing item, which the stub copies.
+- **Review:** the reviewer said OK TO COMMIT, no blockers. Its should-fix doubted two
+  "what could go wrong" claims; both are word for word in mcp.md and errors.md, so
+  they stay, now with their sources. Nits taken: the stub test's `PATH` is only the
+  stub's folder (the real `security` can't run and print a real token in a failure
+  diff) with a 10 s timeout; a clearer helper message (a locked or denied item gives it
+  too); `test_no_token_is_written_in_config_or_helper`; "passed `PATH` but not `ZSH`"
+  instead of "copies only `PATH`"; a shorter interview answer. Rechecked after:
+  ruff, `py_compile`, 174 passed.
+- **The new guards can fail:** a static `Authorization` header put back in `.mcp.json`
+  → `test_github_takes_its_token_from_the_keychain_helper` failed; the helper's
+  `exit 1` removed → `test_helper_fails_loudly_without_a_keychain_item` failed. Both
+  files restored from copies, SHA-256 the same.
+- **Token stored:** you created it from the pre-filled link and pasted it into the
+  `security add-generic-password` prompt (the first try said "passwords don't match",
+  the second went through). Checked without printing it: the item exists, `github_pat_`
+  prefix, 93 characters, only `[A-Za-z0-9_]`; the helper's output is valid JSON.
+- **Real-token probe** (a scratch script: `.mcp.json`'s static headers merged with the
+  helper's output, like Claude Code; prints status codes and names only):
+  REST `/user` → `200`, login `Tanmay-Singh-24`; REST Actions runs on `courselens` →
+  `200`, `total_count` 16; MCP `initialize` → `200`, `github-mcp-server`; MCP
+  `tools/list` → `200`, **29 tools, no write tools** (`actions_get`, `get_me`,
+  `list_commits`, `pull_request_read`, `search_code`, …).
+- **Not checked in that session:** `github` connecting inside Claude Code. Reconnecting
+  it there failed, because a session keeps the `.mcp.json` it started with. The next
+  session checked it (section above).
 
 ## Phase 7 checks (2026-12-03)
 

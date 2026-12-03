@@ -1,14 +1,17 @@
 """Guards for .mcp.json, the Playwright deny rule and the fake-mode app (Phase 7), offline.
 
 These read the config files as JSON and check the promises the docs make: no token
-in .mcp.json, GitHub read-only, Playwright pinned and isolated, its unsafe tool denied,
-and the app Playwright tests against can't reach real Groq.
+in .mcp.json or its header helper, GitHub's token only from the Keychain helper,
+GitHub read-only, Playwright pinned and isolated, its unsafe tool denied, and the
+app Playwright tests against can't reach real Groq.
 """
 import json
 import os
 import re
+import subprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HELPER = "scripts/github_mcp_headers.sh"
 
 
 def read(path):
@@ -25,14 +28,39 @@ def test_every_server_has_a_known_type():
         assert entry.get("type") in ("stdio", "http"), name
 
 
-def test_no_token_is_written_in_mcp_json():
+def test_no_token_is_written_in_config_or_helper():
     # GitHub token prefixes (classic, OAuth, fine-grained) and Groq's key prefix.
-    assert not re.search(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|gsk_", read(".mcp.json"))
+    for path in (".mcp.json", HELPER):
+        assert not re.search(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|gsk_", read(path)), path
 
 
-def test_github_takes_its_token_from_the_shell():
-    headers = SERVERS["github"]["headers"]
-    assert headers["Authorization"] == "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+def test_github_takes_its_token_from_the_keychain_helper():
+    github = SERVERS["github"]
+    assert github["headersHelper"] == f"sh {HELPER}"    # runs from the project folder
+    assert "Authorization" not in github["headers"]    # the helper is its only source
+
+
+def run_helper(tmp_path, fake_security):
+    # The stand-in `security` is the only command on PATH: the real Keychain is unreachable.
+    stub = tmp_path / "security"
+    stub.write_text("#!/bin/sh\n" + fake_security + "\n")
+    stub.chmod(0o755)
+    return subprocess.run(["/bin/sh", os.path.join(REPO_ROOT, HELPER)],
+                          env={"PATH": str(tmp_path)}, capture_output=True, text=True,
+                          timeout=10)    # Claude Code's own limit for a helper
+
+
+def test_helper_prints_one_bearer_header(tmp_path):
+    result = run_helper(tmp_path, "echo fake-token-123")
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == {"Authorization": "Bearer fake-token-123"}
+
+
+def test_helper_fails_loudly_without_a_keychain_item(tmp_path):
+    result = run_helper(tmp_path, "exit 44")    # what `security` returns for a missing item
+    assert result.returncode == 1
+    assert result.stdout == ""                    # no half-built header reaches GitHub
+    assert "courselens-github-mcp" in result.stderr
 
 
 def test_github_is_read_only():
