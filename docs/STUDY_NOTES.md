@@ -348,7 +348,7 @@ for a yes" part of the procedure itself, and Phase 8's `/ship` can call it.
 1. **Which questions** (`backend/evals/run_evals.py:54`): `QUICK_IDS` picks two audio
    questions (A1, D3), slide text (C1), a figure (C4), an obvious refusal (OOC1) and a
    near-miss refusal (OOC4: A* sounds like the graph lecture but isn't in it).
-   `test_quick_ids_exist_and_cover_every_kind` (`tests/test_eval_harness.py:103`)
+   `test_quick_ids_exist_and_cover_every_kind` (`tests/test_eval_harness.py:109`)
    fails if an ID is renamed or a kind goes missing.
 2. **Flags** (`main`, `run_evals.py:402-419`): `--quick` and `--full` sit in an
    argparse mutually exclusive group, so passing both is a usage error. `--quick` with
@@ -409,7 +409,7 @@ FakeLLM's grader always answers "relevant", so off-corpus questions get answered
 instead of refused. That's a property of the fake, not a regression. Flagging it would
 make every fake run exit 1, and a `/ship` dry run would stop for nothing. So fake runs
 call `_compare(..., flag_drops=False)` and print a banner that the numbers mean nothing
-(`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:173`).
+(`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:179`).
 </details>
 
 ---
@@ -883,4 +883,129 @@ on GitHub, where a public repo shows it to anyone. `git log -G` matches lines ad
 removed in each commit, so it names that commit and the file.
 `test_a_key_removed_by_a_later_commit_is_still_found` fails without that line (checked by
 deleting it).
+</details>
+
+## Phase 9 — Private uploads per browser (the real feature, shipped end to end)
+
+### 1. What it is
+Every browser now has its own private library on top of the shared demo. Upload a PDF
+or a lecture on your laptop and only that browser sees it: in the library list, in
+answers and citations, in the Course Map and in refusals. A friend's laptop still sees
+the 5 demo sources and nothing else. There is no login: the server gives each browser a
+random id in a cookie, and that id is the key to its uploads.
+
+### 2. Why we added it
+A real bug. You uploaded your resume on the live site and then saw it in the library
+on a friend's laptop. Before this phase, `backend/store.py` had one Chroma collection
+that every upload went into and every visitor read from. Two more leaks came with it:
+`/media/concept_cache.json` served the concepts and source names of everyone's uploads,
+and the duplicate check told a second visitor "already in your library" for a file
+someone else had uploaded. (The resume itself was gone already: Render's disk resets on
+every deploy, and it was never in git.)
+
+### 3. How it works, step by step
+1. **The cookie** (`api/main.py:48-71`). `library_id()` reads the `cl_library` cookie.
+   If it is missing, or isn't exactly 32 lowercase hex characters (line 49, what
+   `uuid4().hex` produces), the server makes a new `uuid.uuid4().hex` (line 65): 122
+   random bits, so it can't be guessed. `set_cookie` (line 69) marks it `HttpOnly` (page
+   scripts can't read it), `SameSite=Lax`, a one-year `Max-Age`, and `Secure` when the
+   browser used https. Render ends HTTPS at its proxy and uvicorn runs without
+   `--proxy-headers`, so the app sees plain http; line 68 reads the proxy's
+   `X-Forwarded-Proto` header instead. Every endpoint that reads or writes the library
+   takes the id with `Depends(library_id)` (lines 108, 123, 149, 168, 204, 225).
+   `/api/health` doesn't, so Render's health check gets no cookie.
+2. **One gate for every read** (`backend/store.py:80-88`). There are two collections:
+   `courselens` (the demo, `config.py:46`) and `uploads` (`config.py:47`).
+   `_readable(library_id)` returns what a caller may read as (collection, filter)
+   pairs: the whole demo with no filter, and `uploads` with `{"library_id": id}` (line
+   87). Every read goes through it: `similarity_search` (128), `has_documents` (139),
+   `doc_hash_exists` (145, which joins its `doc_hash` condition with the caller's
+   filter in `_and_where`, line 91), `get_all` (158) and `list_sources` (169). Chroma's
+   equality filter never matches a chunk without that field, so an untagged chunk
+   can't leak either.
+3. **Writes are tagged** (`add_chunks`, line 108). With an id, each chunk gets
+   `library_id` in its metadata (line 114) and goes to `uploads` (line 122). Without
+   one, it goes to the demo, which is how `run_evals --ingest` rebuilds it. The checks
+   are `is None`, not truthiness: a bad id like `""` lands in `uploads` where no
+   browser can read it, never in the demo that everyone reads
+   (`test_a_bad_id_never_writes_into_the_shared_demo`).
+4. **Merging two searches** (lines 128-136). Each collection returns its k nearest
+   chunks with their distance. Both use the same embedder and Chroma's default L2
+   distance (the demo's index says `space: l2`), so the distances compare directly:
+   concatenate, sort, keep k. With no id there is one collection, so the result is
+   exactly the old `vectorstore.similarity_search` (checked: 29/29 gold questions).
+5. **Reads never create anything** (`_find_uploads`, line 70). A visitor who only reads
+   adds no collection; `uploads` appears with the first upload.
+6. **The graph** (`backend/graph.py`). `get_response(..., library_id)` (line 275) puts
+   the id in the run config next to `thread_id` (line 286). The `retrieve` and
+   `no_answer` nodes take a `config` parameter, and LangGraph passes it in;
+   `_library_id(config)` (line 150) reads it. The browser picks its own `thread_id`, so
+   line 285 prefixes it with the library id: a conversation, which holds text from
+   private uploads, is only found again by its own browser.
+7. **Media files** (`backend/config.py:134`, `backend/ingest/dispatch.py:25`). An
+   upload's audio and figures go to `media_store/uploads/<sha256 of id, 32 chars>/`.
+   The folder name shows up in citation URLs, so it is a hash: a shared link can't be
+   turned back into the cookie. `/media` (`api/main.py:237-255`) resolves the path
+   first (so `../` and symlinks are judged by where they really point), then serves
+   only the demo's `audio/` and `figures/` (line 250) or the caller's own uploads
+   folder (line 253). Everything else is a 404, including `concept_cache.json`.
+8. **The Course Map** (`backend/concept_map.py:52, 135`) builds over the same readable
+   chunks. The concept cache stays one server-side file keyed by content hash, which
+   no URL serves.
+9. **Why one shared `uploads` collection, not one per browser.** The first version gave
+   each browser its own `lib_<id>` collection: isolation by construction. The
+   reviewer asked about memory, so we measured on a copy of the store: each queried
+   collection kept its index in memory, about 4 MB per browser, never released (+500 MB
+   at 100 browsers; Render's plan has 512 MB). Chroma's LRU cache setting made no
+   difference in 1.5.9 (+517 MB). One filtered collection stayed flat (+139 MB at 100,
+   nearly all of it the first load). The cost is that isolation now depends on a
+   filter, which is why every read is forced through `_readable`.
+10. **Tests** (`tests/test_private_library.py`, 20 tests). A throwaway Chroma folder and
+    a 4-number keyword embedder make distances predictable, so the search test (line 76)
+    can put Alice's chunk nearest to Bob's query and check that Bob still doesn't get
+    it. Two `TestClient`s are two browsers with separate cookie jars (line 153). The
+    `..` case calls `M.media` directly (line 234), because an HTTP client tidies `../`
+    away before sending. We broke each guard on purpose (16 of them, one at a time), and
+    a test failed every time.
+
+### 4. Interview answer (one sentence)
+"Visitors could see each other's uploads because the app had one shared vector
+collection, so I gave each browser a random id in an HttpOnly cookie, tagged every
+uploaded chunk with it, and sent every read through one function that combines the
+shared demo with only that id's chunks; I chose a filtered shared collection over a
+collection per user after measuring about 4 MB of RAM per collection on a 512 MB host."
+
+### 5. What could go wrong
+The cookie is the only key. Anyone with access to the same browser profile sees the
+library, and clearing cookies loses access for good: the uploads stay on the server,
+unreachable, until Render's next restart wipes them. There is no "delete my upload"
+button yet. And isolation now rests on one rule in code: every read goes through
+`_readable`. A future function that opens the `uploads` collection directly
+(`vectorstore._client.get_collection("uploads")`) would skip the filter, and only a
+test for that new path would catch it.
+
+### 6. Self-check
+**Q1. Why is the uploads media folder named by a hash of the library id instead of the
+id itself?**
+<details><summary>Answer</summary>
+
+The folder name appears in every citation URL the browser gets (`/media/uploads/<folder>/
+audio/…`), and URLs get copied, shared and screenshotted. The id is the cookie value
+that opens the library, so if it were in the URL, sharing one citation link would hand
+over the whole library. A SHA-256 hash can be computed from the id (that's how `/media`
+checks ownership) but not reversed. `test_the_library_id_is_never_in_a_media_url`
+fails if `upload_folder` returns the id.
+</details>
+
+**Q2. Why does `library_id()` look at `X-Forwarded-Proto` before deciding on the Secure
+flag, and what breaks if it always set `Secure=True`?**
+<details><summary>Answer</summary>
+
+Render terminates HTTPS at its proxy and forwards plain http, and uvicorn runs without
+`--proxy-headers`, so `request.url.scheme` is always `http` on Render; the proxy's
+header says what the browser used. If `Secure` were always on, a browser on plain http
+(the test client, or a local run on another hostname) would never send the cookie back,
+get a new id on every request, and lose its uploads immediately.
+`test_a_new_browser_gets_a_random_httponly_cookie_once` checks the plain-http case, and
+`test_the_cookie_is_secure_behind_an_https_proxy` checks the Render case.
 </details>

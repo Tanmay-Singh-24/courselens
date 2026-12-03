@@ -1,17 +1,30 @@
 """CourseLens — vector store.
 
-One shared Chroma collection holds chunks from every modality (audio, youtube,
-and — from V2 — pdf text/figures). Each chunk carries metadata that powers
-citations and actionable deep links; retrieval is naturally cross-modal.
+Chunks from every modality (audio, youtube, pdf text/figures) share one embedder,
+and each carries metadata that powers citations and deep links.
+
+Two collections, in the same Chroma folder:
+  • "courselens", the demo library: shared, every visitor reads all of it.
+  • "uploads", every browser's private uploads: each chunk is tagged with the
+    library_id of the browser that added it, and a read only sees its own tag.
+One collection for all uploads, not one per browser: Chroma keeps each queried
+collection's index in memory for good (measured: about 4 MB per browser), and
+Render's free plan has 512 MB. One shared index stayed flat at 100 browsers.
+
+No library_id (None) means the demo alone: the eval harness, the MCP server and
+the Streamlit app work on that, exactly as before. api/main.py gives each browser
+its id. Checks are `is None`, never truthiness: a bad id such as "" then lands in
+uploads, readable by no one, instead of in the demo that everyone reads.
 """
 import os
 
+from chromadb.errors import NotFoundError
 from fastembed import TextEmbedding
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
-from backend.config import CHROMA_DIR, COLLECTION_NAME, EMBED_MODEL_NAME, TOP_K
+from backend.config import CHROMA_DIR, COLLECTION_NAME, EMBED_MODEL_NAME, TOP_K, UPLOADS_COLLECTION
 
 
 class FastEmbedEmbeddings(Embeddings):
@@ -39,13 +52,45 @@ class FastEmbedEmbeddings(Embeddings):
 # live in one vector space.
 embeddings = FastEmbedEmbeddings(EMBED_MODEL_NAME)
 
-# Persistent collection; created empty if missing (the library starts empty and
-# fills as the user ingests material).
+# The demo library: a persistent collection, created empty if missing.
 vectorstore = Chroma(
     collection_name=COLLECTION_NAME,
     persist_directory=CHROMA_DIR,
     embedding_function=embeddings,
 )
+
+
+def _uploads():
+    """The uploads collection, created if missing. Same Chroma client and embedder
+    as the demo, so distances from the two compare directly."""
+    return Chroma(collection_name=UPLOADS_COLLECTION, client=vectorstore._client,
+                  embedding_function=vectorstore.embeddings)
+
+
+def _find_uploads():
+    """The uploads collection, or None before anyone has uploaded. Reads use this,
+    so browsing alone never adds a collection."""
+    try:
+        vectorstore._client.get_collection(UPLOADS_COLLECTION)
+    except NotFoundError:
+        return None
+    return _uploads()
+
+
+def _readable(library_id):
+    """What this caller may read, as (collection, filter) pairs: all of the demo,
+    and the uploads tagged with its own library_id. Every read below goes through
+    here, so no read can skip the filter."""
+    pairs = [(vectorstore, None)]
+    uploads = _find_uploads() if library_id is not None else None
+    if uploads is not None:
+        pairs.append((uploads, {"library_id": library_id}))
+    return pairs
+
+
+def _and_where(condition, where):
+    """A Chroma filter for `condition` that also keeps the caller's own `where`."""
+    return condition if where is None else {"$and": [condition, where]}
 
 
 def _clean_metadata(meta):
@@ -60,47 +105,72 @@ def _clean_metadata(meta):
 EMBED_BATCH = 64
 
 
-def add_chunks(chunks):
-    """Add chunk dicts to the collection, embedding in batches.
+def add_chunks(chunks, library_id=None):
+    """Add chunk dicts to the uploads collection, tagged with this browser's
+    library_id, or to the demo library when library_id is None.
 
     Each chunk is {"text": str, "metadata": dict}. Returns the number added.
     """
+    tag = {} if library_id is None else {"library_id": library_id}
     docs = [
-        Document(page_content=c["text"], metadata=_clean_metadata(c["metadata"]))
+        Document(page_content=c["text"], metadata=_clean_metadata({**c["metadata"], **tag}))
         for c in chunks
         if c["text"].strip()
     ]
+    if not docs:
+        return 0
+    target = vectorstore if library_id is None else _uploads()
     for i in range(0, len(docs), EMBED_BATCH):
-        vectorstore.add_documents(docs[i:i + EMBED_BATCH])
+        target.add_documents(docs[i:i + EMBED_BATCH])
     return len(docs)
 
 
-def similarity_search(query, k=TOP_K):
-    """Return the top-k chunks most similar to the query."""
-    return vectorstore.similarity_search(query, k=k)
+def similarity_search(query, k=TOP_K, library_id=None):
+    """Return the k chunks nearest the query, from the demo and this browser's own
+    uploads. Each collection gives its k nearest with their distance; the merged
+    list is sorted nearest first and cut back to k."""
+    hits = []
+    for store, where in _readable(library_id):
+        hits += store.similarity_search_with_score(query, k=k, filter=where)
+    hits.sort(key=lambda hit: hit[1])
+    return [doc for doc, _distance in hits[:k]]
 
 
-def has_documents():
-    """True if the collection holds at least one chunk."""
-    return vectorstore._collection.count() > 0
+def has_documents(library_id=None):
+    """True if the caller can read at least one chunk."""
+    return any(store.get(where=where, limit=1, include=[])["ids"]
+               for store, where in _readable(library_id))
 
 
-def doc_hash_exists(h):
-    """True if a chunk tagged with this content hash is already in the collection —
-    used to make ingestion idempotent (re-adding the same file is a no-op)."""
-    try:
-        got = vectorstore.get(where={"doc_hash": h}, limit=1)
-        return len(got.get("ids", [])) > 0
-    except Exception:
-        return False
+def doc_hash_exists(h, library_id=None):
+    """True if a chunk with this content hash is already readable by the caller —
+    used to make ingestion idempotent (re-adding the same file is a no-op). Another
+    browser's uploads don't count, so an upload never reveals what others added."""
+    for store, where in _readable(library_id):
+        try:
+            if store.get(where=_and_where({"doc_hash": h}, where), limit=1, include=[])["ids"]:
+                return True
+        except Exception:
+            pass
+    return False
 
 
-def list_sources():
-    """Distinct source names in the collection (for the 'not in your library'
+def get_all(library_id=None, include=("metadatas",)):
+    """Every chunk the caller can read, demo first: {field: [values]} for each
+    field in `include` ("metadatas", "documents")."""
+    out = {field: [] for field in include}
+    for store, where in _readable(library_id):
+        data = store.get(where=where, include=list(include))
+        for field in include:
+            out[field] += data.get(field) or []
+    return out
+
+
+def list_sources(library_id=None):
+    """Distinct source names the caller can read (for the 'not in your library'
     message, so the user sees what IS covered)."""
     try:
-        data = vectorstore.get(include=["metadatas"])
-        names = {m.get("source_name") for m in data.get("metadatas", []) if m}
+        names = {m.get("source_name") for m in get_all(library_id)["metadatas"] if m}
         return sorted(n for n in names if n)
     except Exception:
         return []

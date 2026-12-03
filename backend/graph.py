@@ -19,6 +19,7 @@ from typing import Annotated, TypedDict
 from langchain_groq import ChatGroq
 from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.checkpoint.memory import InMemorySaver
@@ -146,9 +147,15 @@ def rewrite_query(state: State) -> dict:
     return {"search_query": search_query, "question": question, "attempts": 1, "verdicts": []}
 
 
-def retrieve(state: State) -> dict:
+def _library_id(config):
+    """Whose uploads this run may read besides the demo library: get_response puts
+    it in the run config, next to thread_id. None means the demo alone."""
+    return config["configurable"].get("library_id")
+
+
+def retrieve(state: State, config: RunnableConfig) -> dict:
     """Fetch the top-K chunks and build both the LLM context and the UI sources."""
-    docs = similarity_search(state["search_query"], k=TOP_K)
+    docs = similarity_search(state["search_query"], k=TOP_K, library_id=_library_id(config))
     blocks, sources, seen = [], [], set()
     for d in docs:
         m = d.metadata
@@ -201,9 +208,9 @@ def generate(state: State) -> dict:
     )]}
 
 
-def no_answer(state: State) -> dict:
+def no_answer(state: State, config: RunnableConfig) -> dict:
     """Refuse honestly, and tell the user what the library actually covers."""
-    names = list_sources()
+    names = list_sources(_library_id(config))
     listing = ", ".join(names) if names else "nothing yet"
     text = ("I couldn't find anything in your materials that answers that. "
             f"Your library currently covers: {listing}.")
@@ -265,14 +272,18 @@ def _cited_sources(answer, sources):
     return cited or sources
 
 
-def get_response(question, thread_id, graph_override=None):
+def get_response(question, thread_id, graph_override=None, library_id=None):
     """Answer a question, remembering everything under this thread_id. Also measures
     wall-clock latency and total token usage across every LLM call in the turn
-    (rewrite + grade + retries + generate).
+    (rewrite + grade + retries + generate). `library_id` is the asking browser:
+    retrieval reads the demo plus its uploads (None: the demo alone).
     Returns {'answer', 'sources', 'verdicts', 'attempts', 'context', 'latency_s',
     'total_tokens'}."""
     g = graph_override or graph
-    config = {"configurable": {"thread_id": thread_id}}
+    # The browser sends thread_id, so prefix it with the library id: a conversation
+    # (which holds text from private uploads) is only found again by its own browser.
+    memory_key = thread_id if library_id is None else f"{library_id}:{thread_id}"
+    config = {"configurable": {"thread_id": memory_key, "library_id": library_id}}
     t0 = time.perf_counter()
     with get_usage_metadata_callback() as cb:
         result = g.invoke({"messages": [HumanMessage(content=question)]}, config)

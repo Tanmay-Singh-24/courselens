@@ -94,9 +94,10 @@ def _extract_text_chunks(doc, source_name):
 
 
 # ── FIGURES ──────────────────────────────────────────────────────────────────
-def _save_png(pix):
-    """Normalize a pixmap to RGB PNG, downscale if large, save (hash-named), and
-    return (path, base64). Keeps the base64 payload under Groq's 4 MB cap."""
+def _save_png(pix, figures_dir=None):
+    """Normalize a pixmap to RGB PNG, downscale if large, save (hash-named) in
+    `figures_dir` (None: the demo's media_store/figures/), and return
+    (path, base64). Keeps the base64 payload under Groq's 4 MB cap."""
     if pix.colorspace and pix.colorspace.n >= 4:      # CMYK → RGB
         pix = fitz.Pixmap(fitz.csRGB, pix)
     if pix.alpha:                                     # drop alpha for clean PNG
@@ -112,8 +113,9 @@ def _save_png(pix):
         png = buf.getvalue()
 
     digest = hashlib.sha1(png).hexdigest()[:16]
-    os.makedirs(FIGURES_DIR, exist_ok=True)
-    path = os.path.join(FIGURES_DIR, f"{digest}.png")
+    figures_dir = figures_dir or FIGURES_DIR
+    os.makedirs(figures_dir, exist_ok=True)
+    path = os.path.join(figures_dir, f"{digest}.png")
     if not os.path.exists(path):
         with open(path, "wb") as f:
             f.write(png)
@@ -155,7 +157,7 @@ def _caption_image(b64):
     return call_with_retry(_once, attempts=FIGURE_CAPTION_ATTEMPTS)
 
 
-def _extract_figure_chunks(doc, source_name, warnings=None):
+def _extract_figure_chunks(doc, source_name, warnings=None, figures_dir=None):
     """Caption each real figure. Best-effort by design: a figure we can't caption
     is skipped, never fatal — the document's text is the bulk of its value and
     needs no vision model. After FIGURE_FAILURE_STREAK consecutive failures we
@@ -189,7 +191,7 @@ def _extract_figure_chunks(doc, source_name, warnings=None):
             try:
                 # Image normalisation (CMYK/alpha conversion, downscaling) is in
                 # here too: a single odd image must not cost the document either.
-                path, b64 = _save_png(pix)
+                path, b64 = _save_png(pix, figures_dir)
                 caption = _caption_image(b64)
                 streak = 0
             except Exception as exc:
@@ -234,14 +236,15 @@ def _extract_figure_chunks(doc, source_name, warnings=None):
     return chunks
 
 
-def build_pdf_chunks(src_path, source_name, warnings=None):
+def build_pdf_chunks(src_path, source_name, warnings=None, figures_dir=None):
     """PDF file → text chunks + figure-caption chunks ready for the store.
 
     `warnings` (optional list) collects non-fatal problems worth surfacing to the
     user, e.g. figures skipped because the vision model was unavailable.
+    `figures_dir` is where figure images go (None: the demo's media_store/figures/).
     """
     with fitz.open(src_path) as doc:
         chunks = _extract_text_chunks(doc, source_name)
         if ENABLE_FIGURE_CAPTIONS:
-            chunks += _extract_figure_chunks(doc, source_name, warnings)
+            chunks += _extract_figure_chunks(doc, source_name, warnings, figures_dir)
         return chunks

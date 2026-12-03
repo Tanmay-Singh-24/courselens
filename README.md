@@ -149,9 +149,12 @@ questions** (16 audio, 4 slide-text, 3 figure) plus **6 off-corpus** refusal che
 insertion sort, red-black trees: material the corpus is *near* but doesn't cover,
 where a model is tempted to answer from its own knowledge).
 
-**Current numbers** (full fresh run): retrieval hit-rate@5, keyword match,
-groundedness, and refusal accuracy are all **100% in both grader modes**. The
-corpus is small and clean — treat these as a regression floor, not a benchmark.
+**Current numbers** (full fresh run, 2026-12-03): retrieval hit-rate@5, keyword
+match and refusal accuracy are **100% in both grader modes**; groundedness is
+**100% with the grader off and 96% with it on**. The 96% is one question (D2): the
+lecture only says collisions are "handled by chaining", and the answer went on to
+explain chaining from the model's own knowledge, which the judge rightly flagged.
+The corpus is small and clean — treat these as a regression floor, not a benchmark.
 
 **Ablation — measured honestly:** an earlier version of this README claimed the
 grader took off-corpus refusal accuracy from **0% → 100%**. Auditing showed that
@@ -238,11 +241,10 @@ a home IP with `-e ENABLE_YOUTUBE=1`. ffmpeg is bundled through `imageio-ffmpeg`
 | **V5** ✅ | Per-query instrumentation (latency + tokens) + deploy-ready |
 | **V6** ✅ | Course Map — interactive concept graph over the library |
 | **V7** ✅ | Web frontend (FastAPI + plain JS), rebuilt Course Map with cross-source bridges |
+| **V7.1** ✅ | Private uploads: each browser sees the demo library plus only its own uploads (a random id in an HttpOnly cookie, no login) |
 
 ### Planned / future work
 
-- **Per-session library isolation** — today all uploads share one Chroma collection;
-  scope collections by session id so users don't see each other's material.
 - **Persistent storage** — free container hosts have ephemeral disks; back the vector store
   with a hosted store (Chroma Cloud / Qdrant) so libraries survive restarts.
 - **Streaming answers** — token-by-token generation for snappier responses.

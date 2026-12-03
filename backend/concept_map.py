@@ -16,7 +16,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.config import MEDIA_DIR
 from backend.retry import call_with_retry
-from backend.store import vectorstore
+from backend.store import get_all
 
 CACHE_PATH = os.path.join(MEDIA_DIR, "concept_cache.json")
 MAX_CONCEPTS = 40
@@ -49,9 +49,9 @@ def _save_cache(c):
         json.dump(c, f)
 
 
-def _sources_text():
-    """{source_name: concatenated chunk text} for everything in the store."""
-    data = vectorstore.get(include=["documents", "metadatas"])
+def _sources_text(library_id=None):
+    """{source_name: concatenated chunk text} for everything this browser can read."""
+    data = get_all(library_id, include=("documents", "metadatas"))
     by = defaultdict(list)
     for doc, m in zip(data.get("documents", []), data.get("metadatas", [])):
         if m and m.get("source_name"):
@@ -132,13 +132,14 @@ def relate_concepts(labels, vectors, k=3, floor=0.3):
                   key=lambda t: (-t[2], t[0], t[1]))
 
 
-def build_concept_map(max_concepts=MAX_CONCEPTS):
-    """Extract concepts per source (cached) and assemble the graph.
-    Returns (nodes, edges, concept_sources)."""
+def build_concept_map(max_concepts=MAX_CONCEPTS, library_id=None):
+    """Extract concepts per source (cached) and assemble the graph, over the demo
+    plus this browser's own uploads. Returns (nodes, edges, concept_sources).
+    The cache file is server-side only: /media refuses to serve it."""
     cache = _load_cache()
     per_source = {}
     changed = False
-    for name, text in _sources_text().items():
+    for name, text in _sources_text(library_id).items():
         key = f"{name}:{hashlib.sha1(text.encode()).hexdigest()[:12]}"
         if key not in cache:
             cache[key] = _extract_concepts(text)

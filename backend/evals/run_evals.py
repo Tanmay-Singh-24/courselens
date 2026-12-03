@@ -109,15 +109,15 @@ _REFUSAL_MARKERS = (
     "doesn't contain", "does not contain", "don't contain", "do not contain",
     "cannot answer", "can't answer", "unable to answer", "unable to find",
     "cannot provide", "can't provide", "unable to provide",
-    "no information", "not covered", "not cover", "not mention",
+    "no information", "not covered", "isn't covered", "not cover", "not mention",
     "not mentioned", "isn't mentioned", "is not mentioned",
     "don't have information", "do not have information",
 )
 
 
 def _is_refusal(answer):
-    """Did the system decline to answer (in any recognizable phrasing)?"""
-    a = answer.lower()
+    """Did the system decline (in any phrasing)? A curly ’ counts as a straight '."""
+    a = answer.lower().replace("\u2019", "'")
     return any(m in a for m in _REFUSAL_MARKERS)
 
 

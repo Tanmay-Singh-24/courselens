@@ -22,6 +22,9 @@ backend/evals/.cache.json
 # Per-query telemetry log
 query_log.csv
 
+# Media from private uploads, one folder per browser (Phase 9). Never demo data.
+media_store/uploads/
+
 # Dev-only LLM response cache (LLM_CACHE=1, Phase 3)
 .llm_cache/
 

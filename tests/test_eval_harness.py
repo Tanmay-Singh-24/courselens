@@ -68,6 +68,12 @@ def test_refusal_detection_catches_generator_phrasings():
     # Real grader-off outputs observed in eval runs — must count as refusals:
     assert E._is_refusal("The provided context does not mention the capital of France.")
     assert E._is_refusal("Therefore, I cannot provide an answer to this question.")
+    # From the Phase 9 full run: gpt-oss-120b writes curly apostrophes (’).
+    assert E._is_refusal("I’m sorry, but the course materials you provided don’t contain "
+                         "any information about the capital of France.")
+    assert E._is_refusal("I’m sorry, but the time complexity of the A* search algorithm "
+                         "isn’t covered in the provided course materials.")
+    assert not E._is_refusal("Dijkstra’s algorithm runs in O(E log V) time.")   # fold alone
 
 
 def test_groundedness_parse_is_conservative():
@@ -159,7 +165,7 @@ def offline_quick(monkeypatch, tmp_path, fake):
     docs = [Document(page_content="Dijkstra runs in O(E log V).",
                      metadata={"source_name": "lec", "source_type": "audio", "ts_start": 40})]
     monkeypatch.setattr(G, "llm", FakeLLM())
-    monkeypatch.setattr(G, "similarity_search", lambda q, k: docs)
+    monkeypatch.setattr(G, "similarity_search", lambda q, k, library_id=None: docs)
     monkeypatch.setattr(E, "similarity_search", lambda q, k: docs)
     monkeypatch.setattr(E, "FAKE_LLM", fake)
     before = open(E.RESULTS).read()
