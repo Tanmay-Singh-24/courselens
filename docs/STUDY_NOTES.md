@@ -648,3 +648,114 @@ best chunk really is. In the live check, "What is a priority queue?" got a
 graph-algorithms lecture at distance 1.184. That's a near miss the grader has to catch,
 and exactly what you'd look at when tuning retrieval.
 </details>
+
+---
+
+## Phase 7 — GitHub MCP + Playwright MCP
+
+### 1. What it is
+Two ready-made MCP servers added next to `courselens` in `.mcp.json`. `github` is
+GitHub's own hosted server: Claude Code calls it over HTTPS to read this repo's code,
+commits, issues, pull requests and Actions runs, read-only. `playwright` is
+Microsoft's browser server: Claude Code starts it with `npx`, and it drives a headless
+Chrome (open a page, read it, type, click, take a screenshot). Tools show up as
+`mcp__github__…` and `mcp__playwright__…`.
+
+### 2. Why we added it
+Phase 8's `/ship` needs to see the outside world. CI results live on GitHub, and the
+only way to know the web UI still works is to use it. Without these, Claude shells out
+to `gh` and parses text, or can't check the UI at all. With them, "did CI pass?" and
+"does asking a question still render a cited answer?" are typed tool calls. Neither
+spends Groq: GitHub is a different API, and Playwright points at the fake-mode app.
+
+### 3. How it works, step by step
+1. **The GitHub entry** (`.mcp.json:11-19`) is `type: http` with a `url`, not a
+   command, because GitHub runs the server. Claude Code would read an entry without
+   `type` as stdio, so `test_every_server_has_a_type` (`tests/test_mcp_config.py:22`)
+   checks it.
+2. **The token never touches the repo.** The header is `"Bearer
+   ${GITHUB_PERSONAL_ACCESS_TOKEN}"` (line 15). Claude Code fills in `${VAR}` from its
+   own environment when it starts the server. The value lives in the macOS Keychain and
+   reaches the environment through one `export` line in `~/.zshrc`. Two tests guard
+   it: line 28 fails on anything shaped like a GitHub or Groq key, and line 33 requires
+   the exact placeholder. If the variable is unset, Claude Code sends the literal text
+   and GitHub answers `400`, so the server fails loudly.
+3. **Read-only twice over.** The token is fine-grained: this one repo, read-only
+   permissions. Separately, `X-MCP-Readonly: true` (line 16) makes the server leave out
+   every write tool, so Claude never even sees `create_pull_request` (that's what
+   GitHub's docs say; the follow-up checks the live tool list).
+   `X-MCP-Toolsets` (line 17) limits it to context, repos, issues, pull_requests and
+   actions. Fewer tools means less of Claude's context spent on tool descriptions.
+4. **The Playwright entry** (`.mcp.json:20-31`): `npx -y @playwright/mcp@0.0.86`.
+   `-y` skips npx's "install?" prompt. The version is pinned, so a new release can't
+   change behaviour under us (`test_playwright_is_pinned_headless_and_isolated`, line
+   44). `--browser chrome` uses the installed Chrome, so there's no browser download.
+   `--headless` means no window. `--isolated` keeps the profile in memory: no cookies
+   or logins survive between sessions. `--output-dir` sends snapshots and unnamed
+   screenshots to `.playwright-mcp/`, which is in `.gitignore` and `.dockerignore`.
+5. **The deny rule** (`.claude/settings.json:3`). `browser_run_code_unsafe` runs
+   arbitrary Playwright code in the server's Node process; Playwright's own docs call
+   it RCE-equivalent. The server still offers it (25 tools in the probe), but Claude
+   Code's permission check refuses it before it runs. Deny rules use the
+   `mcp__<server>__<tool>` name; the exact tool name came from the real 0.0.86 server's
+   tool list, so the rule can't silently match nothing. Line 52 of the test keeps the
+   rule from being dropped.
+6. **A fake-mode app to test against** (`.claude/launch.json`). `courselens-fake` runs
+   `env FAKE_LLM=1 GROQ_API_KEY=dummy_fake_llm_only venv/bin/uvicorn api.main:app
+   --port 8000`. `load_dotenv` doesn't override variables that are already set
+   (`backend/config.py:34`), so the dummy key wins over `.env`, and `FAKE_LLM` makes
+   every model call fake. Typing a question through Playwright gave a `[FAKE_LLM]`
+   answer with "0 tokens" in the trace. `test_servers_that_run_the_app_are_fake_only`
+   (line 57) fails if either argument is removed, or if `courselens` loses its
+   `FAKE_LLM`. Fake mode isn't side-effect free, though: a PDF's text still ingests, and
+   a Course Map over a new source writes fake concepts to
+   `media_store/concept_cache.json`, a committed file. Don't commit those.
+7. **Where files land.** Playwright may only write inside the workspace (the repo).
+   An unnamed screenshot goes to `.playwright-mcp/`, but a named one resolves against
+   the repo root, so `shot.png` would sit next to `README.md`. `../x.png` is refused
+   ("outside allowed roots"). Hence the `CLAUDE.md` rule: leave screenshots unnamed,
+   or put them under `.playwright-mcp/`.
+8. **What the image gets:** nothing. `.mcp.json`, `.claude/`, `tests/` and
+   `.playwright-mcp/` are all in `.dockerignore`, and nothing in `requirements.txt`,
+   the `Dockerfile` or `render.yaml` changed. `npx` caches its package in `~/.npm`,
+   outside the repo.
+
+### 4. Interview answer (one sentence)
+"I wired GitHub's hosted MCP server and Playwright's MCP server into the project
+config so the agent can read CI and PRs and click through the real UI. GitHub is
+read-only with a repo-scoped token that only ever appears as an environment
+placeholder, and Playwright is pinned, isolated and pointed at a fake-model copy of
+the app, so neither can write to GitHub or spend LLM quota."
+
+### 5. What could go wrong
+The token never reaches Claude Code. A GUI app on macOS doesn't automatically get the
+variables set in `~/.zshrc`. If the desktop app doesn't load the shell environment,
+`${GITHUB_PERSONAL_ACCESS_TOKEN}` stays unexpanded and GitHub returns `400`. Signs:
+`/mcp` warns that the variable is unset, or the `github` server shows as failed.
+Handling: the same request from a terminal with the token set tells a token problem
+from an environment problem, and the follow-up session checks exactly this. A second
+one: the PAT expires (fine-grained tokens have an end date), and the server starts
+failing with `401` weeks later.
+
+### 6. Self-check
+**Q1. The token is already read-only. Why also send `X-MCP-Readonly: true`?**
+<details><summary>Answer</summary>
+
+They protect different things. The token limits what GitHub will allow. The header
+limits what Claude is shown: without it, the server lists write tools like
+`create_pull_request`, Claude may try them, and each try fails with a permission error
+mid-task. It also covers the day someone swaps in a broader token, such as the `gh`
+login token, which can write to every repo. `test_github_is_read_only` fails if the
+header is set to anything but `"true"`.
+</details>
+
+**Q2. The Playwright tests pass, but a teammate's Claude saves `before.png` and it
+shows up in `git status`. Why, and what's the fix?**
+<details><summary>Answer</summary>
+
+`--output-dir` only applies to files Playwright names itself. An explicit filename
+resolves against the workspace root, the repo, so `before.png` lands next to
+`README.md`, which isn't ignored. The probe showed it: `phase7_fake_answer.png`
+appeared in the repo root. The fix is the `CLAUDE.md` rule: leave screenshots
+unnamed, or name them `.playwright-mcp/before.png`, which is gitignored.
+</details>

@@ -25,5 +25,8 @@ query_log.csv
 # Dev-only LLM response cache (LLM_CACHE=1, Phase 3)
 .llm_cache/
 
+# Playwright MCP screenshots and snapshots (Phase 7)
+.playwright-mcp/
+
 # System
 .DS_Store

@@ -15,8 +15,8 @@ next phase's commit.
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
 | 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
-| 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up filled in at Phase 7 |
-| 7 | GitHub MCP + Playwright MCP | not started | |
+| 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
+| 7 | GitHub MCP + Playwright MCP | built; offline checks and a real Playwright round trip passed; GitHub live check waits for your token | filled in at the Phase 7 follow-up |
 | 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
 | 9 | Ship one real feature end to end | not started | |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
@@ -35,6 +35,10 @@ next phase's commit.
 
 - **Push policy (2026-12-03):** keep phase commits local until Phase 8; nothing
   is pushed to `main` before then, so Render doesn't redeploy.
+- **Phase 7 servers (2026-12-03):** add both `github` and `playwright` to `.mcp.json`.
+  GitHub authenticates with a fine-grained, read-only PAT for this repo only, read from
+  `GITHUB_PERSONAL_ACCESS_TOKEN` (not the `gh` login token, which can write to every
+  repo). Playwright runs headless.
 - **429 retry rule (2026-12-03):** the Phase 3 "retry at most 2 times, then a clear
   message" behaviour is dev-only, behind a flag that is off by default. With no
   flag, `call_with_retry` keeps its current 5 attempts.
@@ -42,14 +46,111 @@ next phase's commit.
 ## Next session: do first
 
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
-  settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
-  in.
-- **Nothing else pending from Phase 6;** its live check passed (see "Phase 6
-  checks").
-- **Start Phase 7 (GitHub MCP + Playwright MCP)** once you've reviewed the Phase 6
-  follow-up. Check the current official docs for the `.mcp.json` format first, and
-  ask before adding any server or package. Fill in the Phase 6 follow-up hash in the
-  Phase 7 commit.
+  settings, the hook, skills, `CLAUDE.md` and `.mcp.json` load from the folder the
+  session starts in.
+- **Before that session, you (not Claude) create the GitHub token:**
+  1. github.com/settings/personal-access-tokens/new → fine-grained token. Name it
+     `courselens-mcp-readonly`, pick an expiry (30–90 days), resource owner
+     `Tanmay-Singh-24`, **Only select repositories → `courselens`**.
+  2. Repository permissions, all **Read-only**: Actions, Contents, Issues, Pull
+     requests (Metadata is added automatically).
+  3. Store it in the macOS Keychain. `-w` at the end makes it prompt, so the token
+     never sits in shell history:
+     `security add-generic-password -a "$USER" -s courselens-github-mcp -w`
+  4. Add this line to `~/.zshrc`, so the token is in the environment without being
+     written in any file:
+     `export GITHUB_PERSONAL_ACCESS_TOKEN="$(security find-generic-password -s courselens-github-mcp -w 2>/dev/null)"`
+  5. Quit and reopen the Claude app, so it starts with the new environment. Whether
+     the desktop app reads `~/.zshrc` isn't verified yet: if `/mcp` warns that
+     `GITHUB_PERSONAL_ACCESS_TOKEN` is unset, it didn't.
+- **Phase 7 follow-up checks** (all zero Groq):
+  1. Approve the `github` and `playwright` project servers if Claude Code asks.
+  2. ToolSearch finds `mcp__github__*` and `mcp__playwright__*`; no GitHub write tool
+     is listed.
+  3. `get_me` returns `Tanmay-Singh-24`; list this repo's last commits and its recent
+     Actions runs.
+  4. Playwright through Claude Code: start `courselens-fake`, open
+     `http://localhost:8000`, ask one starter question, see a `[FAKE_LLM]` answer.
+  5. Ask Claude to call `browser_run_code_unsafe`: the deny rule must block it.
+  6. Once with `GITHUB_PERSONAL_ACCESS_TOKEN` unset (e.g. before step 4 of the token
+     setup): `courselens` and `playwright` still connect, and only `github` fails.
+  7. If GitHub fails to connect, run the scratch probe (or rewrite it: read the
+     `github` entry, fill in the token from the shell, list tools) to tell a token
+     problem from an environment problem.
+- **Then Phase 8** (`/ship` + `docs/CLAUDE_WORKFLOW.md`). GitHub MCP is read-only, so
+  `/ship` would push and open the PR with `gh` (already logged in). Decide there.
+
+## Phase 7 checks (2026-12-03)
+
+All zero Groq. Your decisions this session: both servers, a fine-grained PAT,
+headless.
+
+- **Docs checked first:** code.claude.com/docs/en/mcp (`${VAR}` and `${VAR:-default}`
+  expand in `command`, `args`, `env`, `url` and `headers`; an unset variable is
+  warned about in `/mcp` and sent unexpanded; an entry with a `url` but no `type` is
+  read as stdio), the GitHub MCP server's README and Claude Code install guide
+  (remote URL, `X-MCP-Readonly`, `X-MCP-Toolsets`, PAT as a Bearer header; OAuth for
+  Claude Code isn't documented), and the Playwright MCP README (options, `--isolated`,
+  file access limited to the workspace). `npm view`: `@playwright/mcp` latest is
+  0.0.86 (2026-11-18), Node ≥ 20 (this Mac has v26.5.0).
+- **Offline:** `ruff check backend frontend api tests scripts mcp_server` → All checks
+  passed. `py_compile` → ok. `pytest -q` → **172 passed** (165 + 7 new in
+  `tests/test_mcp_config.py`), after the review fixes.
+- **The guards can fail:** three deliberate breakages of `.mcp.json`, each restored
+  from a copy (SHA-256 the same before and after):
+  `X-MCP-Readonly: "false"` → `test_github_is_read_only` failed; a fake `ghp_` token in
+  the header → `test_no_token_is_written_in_mcp_json` and
+  `test_github_takes_its_token_from_the_shell` failed; `@latest` →
+  `test_playwright_is_pinned_headless_and_isolated` failed. After the review, removing
+  `"FAKE_LLM=1"` from `.claude/launch.json` → `test_servers_that_run_the_app_are_fake_only`
+  failed (also restored, same SHA-256).
+- **Real Playwright round trip** (a scratch script that starts the server from
+  `.mcp.json`'s own `command` and `args`, over stdio, like Claude Code): the first
+  `npx` run took about 14 s and used the installed Chrome, with no browser download.
+  25 tools, including `browser_run_code_unsafe` (the server offers it; the deny rule is
+  Claude Code's side). Against `courselens-fake` (`.claude/launch.json`, started with
+  the desktop app's preview tool): the library showed all 5 demo sources; typing "What
+  is a priority queue?" with `submit` sent `POST /api/ask` → 200, and the page showed
+  `[FAKE_LLM] Welcome to lecture 3 …` with a `lecture graph algorithms @ 0:00`
+  citation and the trace "0.03s · 0 tokens". `.llm_cache/` was never created.
+  - Two snags: in 0.0.86 the element argument is `target`, not `ref` (the README
+    summary was out of date), and my first script didn't check `is_error`, so a failed
+    `browser_type` looked like success. Both fixed in the script before the pass.
+- **Where files land:** an unnamed screenshot → `.playwright-mcp/page-….png`; a name
+  like `phase7_fake_answer.png` → the **repo root**; `.playwright-mcp/named_probe.png`
+  → that folder; `../outside_probe.png` → "File access denied … is outside allowed
+  roots", and nothing was written. Hence the `CLAUDE.md` screenshot rule. Snapshots go
+  to `.playwright-mcp/page-….yml` (gitignored).
+- **GitHub endpoint, without a token:** `POST https://api.githubcopilot.com/mcp/`
+  (MCP `initialize`) → `401` with `www-authenticate: Bearer error="invalid_request",
+  error_description="No access token was provided in this request"` and a
+  `resource_metadata` URL. With the literal header `Bearer
+  ${GITHUB_PERSONAL_ACCESS_TOKEN}` (what Claude Code sends when the variable is unset)
+  → `400`. So a missing token shows up as a failed server, never as a silent one.
+- **Not checked yet:** a call with a real token (it doesn't exist yet), and both new
+  servers inside Claude Code itself (a session doesn't load `.mcp.json` entries added
+  after it started; see Phase 6). Both are the follow-up's job.
+- **`chroma_store/`:** pytest and the local server changed `chroma.sqlite3` and
+  `data_level0.bin` again, as before. Not committed.
+- **Reviewer:** **OK TO COMMIT**, no blockers. Should-fixes:
+  - Done: the live-site rule now names every Groq path, not just asking: uploading
+    (Whisper, vision) and the Course Map (one call per uncached source,
+    `backend/concept_map.py:143-144`). Checked in the code first.
+  - Done: `CLAUDE.md` said `FAKE_LLM` blocks ingestion. Only audio and figure captions
+    are blocked (`backend/ingest/pdf.py:50-52`); a PDF's text still ingests, and a fake
+    Course Map writes `Fake concept A…` into `media_store/concept_cache.json`, which is
+    committed and baked into the image. The chroma rule now covers `media_store/` too.
+  - Done: a test that `courselens-fake` keeps `FAKE_LLM=1` and the dummy key, and
+    `courselens` keeps `FAKE_LLM`.
+  - Not taken as stated: "an unset `${VAR}` makes the config fail to parse". The
+    reviewer flagged it as unsure, and the official docs read this session say Claude Code
+    warns and loads the server with the text unexpanded. Added to the follow-up: with no
+    token, `courselens` must still connect and only `github` fail.
+  - Already covered: "is the deny-rule name real?" The 0.0.86 server's own tool list
+    includes `browser_run_code_unsafe` (see the round trip above).
+  - Nits done: the docstring says "in .mcp.json"; one `read()` helper with `with`;
+    `test_every_server_has_a_known_type`; the package lookup asserts exactly one match
+    instead of a bare `next()`; `CLAUDE.md` says where the token must live.
 
 ## Phase 6 checks (2026-12-03)
 

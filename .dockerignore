@@ -24,6 +24,7 @@ scripts/
 .mcp.json
 mcp_server/
 .llm_cache/
+.playwright-mcp/
 
 # Not needed at runtime
 tests/

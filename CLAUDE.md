@@ -14,9 +14,13 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
-- `.claude/`: hook wiring `settings.json`, skills in `skills/` (`/eval`), the read-only `reviewer` subagent in `agents/`
+- `.claude/`: `settings.json` (hook wiring, and a deny rule for Playwright's `browser_run_code_unsafe`), skills in `skills/` (`/eval`), the read-only `reviewer` subagent in `agents/`, `launch.json` (`courselens-fake`: the web app on port 8000 with `FAKE_LLM=1` and a dummy Groq key)
 - `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`)
-- `mcp_server/server.py` + `.mcp.json`: the `courselens` MCP server (stdio, dev-only, started with `FAKE_LLM=1`). Tools: `library`, `search` (local retrieval with distances) and `ask` (refuses unless `FAKE_LLM=1`). Its command uses relative paths, so start sessions in this folder
+- `.mcp.json`: three project MCP servers, all dev-only:
+  - `courselens` (`mcp_server/server.py`, stdio, started with `FAKE_LLM=1`). Tools: `library`, `search` (local retrieval with distances) and `ask` (refuses unless `FAKE_LLM=1`). Its command uses relative paths, so start sessions in this folder
+  - `github`: GitHub's hosted server, read-only (`X-MCP-Readonly`), toolsets context, repos, issues, pull_requests, actions. The token comes from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment Claude Code starts with (`.env` is not read for this)
+  - `playwright`: `@playwright/mcp@0.0.86` via npx, headless, isolated profile, uses the installed Chrome. Output goes to `.playwright-mcp/` (gitignored)
+- `tests/test_mcp_config.py`: guards `.mcp.json` (no token in it, GitHub read-only, Playwright pinned), the deny rule, and `FAKE_LLM` on `courselens` and `courselens-fake`
 - `requirements-dev.txt`: dev-only packages (the `mcp` SDK). CI installs it; the Docker image doesn't
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
@@ -45,19 +49,21 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - Groq's free tier is the only funded API, and its limits are per account (the live app shares them).
 - Before running anything that calls real Groq, tell the user the estimated number of calls and wait for an OK.
 - Calls Groq: `/api/ask` (2 calls, about 2k tokens for a first question), ingestion (Whisper, vision captions), the Course Map for sources without cached concepts, the eval harness.
-- No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite, every `courselens` MCP tool.
+- No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite, every `courselens` MCP tool, every `github` MCP tool, and Playwright against `courselens-fake`.
+- Playwright on the live site: look, don't act. Asking a question (2 Groq calls), uploading (Whisper or vision calls) or opening the Course Map (one call per source without cached concepts) can all spend Groq, and each needs an OK. For UI checks, start `courselens-fake` (`.claude/launch.json`) and point Playwright at `http://localhost:8000`.
 - Dev flags (`backend/config.py`), all off by default and never set on Render:
-  - `FAKE_LLM=1`: canned replies, zero Groq calls (ingestion is blocked). Use it for all workflow testing: hooks, MCP, `/ship` dry runs. Its answers and scores only prove the wiring works, never quality.
+  - `FAKE_LLM=1`: canned replies, zero Groq calls (audio and figure captions are blocked; a PDF's text still ingests). Use it for all workflow testing: hooks, MCP, `/ship` dry runs. Its answers and scores only prove the wiring works, never quality.
   - `LLM_CACHE=1`: an identical request (model + params + messages) is answered from `.llm_cache/`. Delete that folder to reset.
   - `QUOTA_GUARD=1`: on a 429, retry at most 2 times, then stop with "Groq quota hit, try again later".
 
 ## Rules
 - Explain every line: the user must be able to explain every file in an interview, each line in one sentence. Simple beats clever. Small files, one job each.
-- Secrets: `GROQ_API_KEY` and any GitHub token live only in `.env` or the shell. Never print or commit them; check `git diff --cached` for keys before every commit.
+- Secrets: `GROQ_API_KEY` and any GitHub token live only in `.env` or the shell. Never print or commit them; check `git diff --cached` for keys before every commit. `.mcp.json` only ever holds `${GITHUB_PERSONAL_ACCESS_TOKEN}`, never a value; that token must be in the environment Claude Code starts with (the Keychain + `~/.zshrc` line in `docs/SETUP_PROGRESS.md`), since `.env` isn't read for it.
+- Playwright screenshots: leave them unnamed, or name them `.playwright-mcp/<name>.png`. A bare name like `shot.png` lands in the repo root.
 - Dependencies: ask before adding any. Dev-only packages go in `requirements-dev.txt`, never `requirements.txt`.
 - The live app must behave exactly as before. Don't change `requirements.txt`, `Dockerfile` or `render.yaml` without approval. Never add torch, transformers or sentence-transformers (Render's 512 MB memory cap).
 - Before writing Claude Code config (CLAUDE.md, hooks, skills, subagents, `.mcp.json`), check the current official docs for the exact format.
-- Local runs modify files in `chroma_store/`; don't commit those changes unless the demo library was rebuilt on purpose.
+- Local runs modify files in `chroma_store/`, and a fake-mode upload or Course Map can change `media_store/` (fake concepts in `concept_cache.json`); don't commit those changes unless the demo library was rebuilt on purpose.
 - Commit messages have no Co-Authored-By line.
 - Ingest routing is plain code, not an agent; the corrective-RAG grader is the agentic part. Keep docs honest about that.
 

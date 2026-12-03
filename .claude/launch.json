@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "courselens-fake",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["FAKE_LLM=1", "GROQ_API_KEY=dummy_fake_llm_only", "venv/bin/uvicorn", "api.main:app", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}
