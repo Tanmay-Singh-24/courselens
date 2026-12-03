@@ -28,13 +28,13 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --quiet -r requirements.txt pytest ruff
+          pip install --quiet -r requirements.txt -r requirements-dev.txt pytest ruff
 
       - name: Lint (ruff)
-        run: ruff check backend frontend api tests
+        run: ruff check backend frontend api tests scripts mcp_server
 
       - name: Compile check
-        run: python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py
+        run: python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py mcp_server/server.py
 
       - name: Tests (offline — no API calls)
         run: pytest -q

@@ -18,6 +18,14 @@ __pycache__/
 .ruff_cache/
 .DS_Store
 
+# Claude Code setup and dev tooling, not part of the app
+.claude/
+scripts/
+.mcp.json
+mcp_server/
+.llm_cache/
+.playwright-mcp/
+
 # Not needed at runtime
 tests/
 test_dataset/

@@ -23,6 +23,7 @@ from backend.config import (
     CHUNK_CHARS,
     CHUNK_OVERLAP,
     ENABLE_FIGURE_CAPTIONS,
+    FAKE_LLM,
     FIGURE_CAPTION_ATTEMPTS,
     FIGURE_FAILURE_STREAK,
     FIGURES_DIR,
@@ -46,6 +47,9 @@ def _client():
     """Lazily build the Groq client (kept out of import so text-only paths and
     tests don't require the SDK/key)."""
     global _groq_client
+    if FAKE_LLM:
+        # Captioning is best-effort, so the PDF's text still ingests (with no Groq).
+        raise RuntimeError("FAKE_LLM=1 blocks real Groq calls, so figures aren't captioned.")
     if _groq_client is None:
         from groq import Groq
         # Bounded request, and max_retries=0 so call_with_retry is the only retry

@@ -17,6 +17,8 @@ import time
 
 import groq
 
+from backend.config import QUOTA_GUARD, QUOTA_GUARD_RETRIES
+
 # Transient: worth another attempt.
 #   408 request timeout · 429 rate limited · 500/502/503 upstream trouble
 #   529 provider overloaded
@@ -50,6 +52,11 @@ def call_with_retry(fn, *, attempts=DEFAULT_ATTEMPTS, base=DEFAULT_BASE_S,
         try:
             return fn()
         except Exception as exc:
+            if QUOTA_GUARD and isinstance(exc, groq.RateLimitError) and attempt >= QUOTA_GUARD_RETRIES:
+                # Dev-only (QUOTA_GUARD=1): give up early with a plain message. Same
+                # exception type, so existing handlers (eval harness, errors.py) still work.
+                raise groq.RateLimitError("Groq quota hit, try again later",
+                                          response=exc.response, body=exc.body) from exc
             if not is_retryable(exc) or attempt == attempts - 1:
                 raise
             delay = random.uniform(0, min(cap, base * (2 ** attempt)))

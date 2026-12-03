@@ -1,0 +1,33 @@
+{
+  "mcpServers": {
+    "courselens": {
+      "type": "stdio",
+      "command": "venv/bin/python",
+      "args": ["-m", "mcp_server.server"],
+      "env": {
+        "FAKE_LLM": "1"
+      }
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "X-MCP-Readonly": "true",
+        "X-MCP-Toolsets": "context,repos,issues,pull_requests,actions"
+      },
+      "headersHelper": "sh scripts/github_mcp_headers.sh"
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86",
+        "--browser", "chrome",
+        "--headless",
+        "--isolated",
+        "--output-dir", ".playwright-mcp"
+      ]
+    }
+  }
+}

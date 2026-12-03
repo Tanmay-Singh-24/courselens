@@ -1,0 +1,5 @@
+# Dev-only tools for the Claude Code setup. Never installed on Render (the Dockerfile
+# installs requirements.txt only). Install: venv/bin/pip install -r requirements-dev.txt
+
+# Phase 6: the CourseLens MCP server (mcp_server/) is built on the official MCP SDK.
+mcp==2.3.0

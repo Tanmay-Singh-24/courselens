@@ -25,8 +25,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from backend.config import (
     ENABLE_GRADER,
+    FAKE_LLM,
+    LLM_CACHE,
     MAX_HISTORY_MESSAGES,
     MAX_RETRIEVAL_ATTEMPTS,
+    QUOTA_GUARD,
     TEXT_MODEL,
     TOP_K,
     seconds_to_timestamp,
@@ -34,8 +37,26 @@ from backend.config import (
 from backend.retry import call_with_retry
 from backend.store import list_sources, similarity_search
 
-# temperature=0: grounded, repeatable answers (and repeatable grading), not creativity.
-llm = ChatGroq(model=TEXT_MODEL, temperature=0)
+
+def make_llm():
+    """The chat model. With no dev flags set, this is the same Groq model as always;
+    the flags (see backend/config.py) only change it during development."""
+    if FAKE_LLM:
+        from backend.dev_llm import FakeLLM
+        return FakeLLM()
+    # temperature=0: grounded, repeatable answers (and repeatable grading), not creativity.
+    if QUOTA_GUARD:
+        # The SDK retries twice on its own; turn that off so ours is the only retry layer.
+        llm = ChatGroq(model=TEXT_MODEL, temperature=0, max_retries=0)
+    else:
+        llm = ChatGroq(model=TEXT_MODEL, temperature=0)
+    if LLM_CACHE:
+        from backend.dev_llm import CachedLLM
+        return CachedLLM(llm)
+    return llm
+
+
+llm = make_llm()
 
 SYSTEM_PROMPT = (
     "You are CourseLens, a study assistant that answers questions grounded in the "

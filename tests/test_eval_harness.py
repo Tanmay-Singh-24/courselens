@@ -1,5 +1,12 @@
 """Eval-harness scoring logic — the metrics must be right or the numbers lie."""
+import sys
+
+import pytest
+from langchain_core.documents import Document
+
 import backend.evals.run_evals as E
+import backend.graph as G
+from backend.dev_llm import FakeLLM
 
 
 # ── retrieval hit scoring ────────────────────────────────────────────────────
@@ -90,3 +97,103 @@ def test_markdown_report_contains_ablation():
     md = E._markdown({"grader ON": s, "grader OFF": s})
     assert "Retrieval hit-rate@5" in md
     assert "Ablation" in md and "Per-modality" in md
+
+
+# ── --quick (Phase 4) ────────────────────────────────────────────────────────
+def test_quick_ids_exist_and_cover_every_kind():
+    gold = {g["id"]: g for g in E._load_gold()}
+    assert set(E.QUICK_IDS) <= set(gold)
+    kinds = {gold[i].get("expected_source_type", "refusal") for i in E.QUICK_IDS}
+    assert kinds == {"audio", "pdf_text", "pdf_figure", "refusal"}
+
+
+def test_baseline_reads_back_the_grader_on_column(tmp_path):
+    on, off = E._summarize(ROWS), E._summarize(ROWS[:1])   # different numbers per column
+    path = tmp_path / "results.md"
+    path.write_text(E._markdown({"grader ON": on, "grader OFF": off}))
+    assert E._baseline(str(path)) == {key: round(on[key]) for _, key in E.METRICS}
+
+
+def test_committed_results_md_still_parses():
+    # If results.md's layout changed, --quick would silently compare against nothing.
+    assert set(E._baseline(E.RESULTS)) == {key for _, key in E.METRICS}
+
+
+def test_missing_baseline_is_empty(tmp_path):
+    assert E._baseline(str(tmp_path / "missing.md")) == {}
+
+
+FULL = {"hit_rate": 100.0, "keyword": 100.0, "grounded": 100.0, "refusal_acc": 100.0}
+
+
+def test_compare_flags_only_the_metric_that_dropped():
+    after = dict(FULL, keyword=75.0, refusal_acc=None)     # None: no refusal rows ran
+    table, drops = E._compare(FULL, after)
+    assert drops == ["Answer keyword match"]
+    assert "-25 pts ⚠️ DROP" in table and table.count("DROP") == 1
+
+
+def test_compare_never_flags_under_fake_llm():
+    table, drops = E._compare(FULL, dict(FULL, refusal_acc=0.0), flag_drops=False)
+    assert drops == [] and "DROP" not in table
+
+
+def test_cache_none_never_reads_or_writes(monkeypatch):
+    saved = []
+    monkeypatch.setattr(E, "_save_cache", saved.append)
+    assert E._cached(None, True, "k", lambda: "fresh") == "fresh"
+    assert saved == []
+
+
+def test_cache_hit_and_no_cache_recompute(monkeypatch):
+    monkeypatch.setattr(E, "_save_cache", lambda cache: None)
+    cache = {"k": "old"}
+    assert E._cached(cache, True, "k", lambda: "new") == "old"     # hit: no recompute
+    assert E._cached(cache, False, "k", lambda: "new") == "new"    # --no-cache recomputes
+    assert cache["k"] == "new"                                     # and still saves, as before
+
+
+def offline_quick(monkeypatch, tmp_path, fake):
+    """quick() end to end with FakeLLM, fake retrieval and temp results.md/cache paths.
+    Returns (exit code, results.md text before, results.md text after)."""
+    docs = [Document(page_content="Dijkstra runs in O(E log V).",
+                     metadata={"source_name": "lec", "source_type": "audio", "ts_start": 40})]
+    monkeypatch.setattr(G, "llm", FakeLLM())
+    monkeypatch.setattr(G, "similarity_search", lambda q, k: docs)
+    monkeypatch.setattr(E, "similarity_search", lambda q, k: docs)
+    monkeypatch.setattr(E, "FAKE_LLM", fake)
+    before = open(E.RESULTS).read()
+    results = tmp_path / "results.md"
+    results.write_text(before)
+    monkeypatch.setattr(E, "RESULTS", str(results))
+    monkeypatch.setattr(E, "CACHE", str(tmp_path / "cache.json"))
+    return E.quick(), before, results.read_text()
+
+
+def test_quick_fake_run_exits_0_and_writes_nothing(monkeypatch, tmp_path):
+    code, before, after = offline_quick(monkeypatch, tmp_path, fake=True)
+    assert code == 0
+    assert after == before                                  # results.md untouched
+    assert not (tmp_path / "cache.json").exists()           # no cache written
+
+
+def test_quick_real_mode_exits_1_on_a_drop(monkeypatch, tmp_path):
+    # FakeLLM's grader always says "relevant", so off-corpus questions get answered:
+    # refusal accuracy falls from 100% to 0%. Without FAKE_LLM that is a drop.
+    code, before, after = offline_quick(monkeypatch, tmp_path, fake=False)
+    assert code == 1 and after == before
+
+
+def test_quick_stopped_at_the_rate_limit_exits_2(monkeypatch):
+    monkeypatch.setattr(E, "FAKE_LLM", False)
+    monkeypatch.setattr(E, "run", lambda *a, **k: (E._summarize(ROWS), True))
+    assert E.quick() == 2
+
+
+@pytest.mark.parametrize("argv", [["--quick", "--full"], ["--quick", "--grader", "off"],
+                                  ["--quick", "--no-cache"]])
+def test_quick_rejects_flags_it_would_ignore(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["run_evals", *argv])
+    with pytest.raises(SystemExit) as e:
+        E.main()
+    assert e.value.code == 2                                # argparse usage error
