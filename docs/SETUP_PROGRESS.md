@@ -18,7 +18,7 @@ next phase's commit.
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
-| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 (CI passed, open); review follow-up on the local branch `docs/phase9-followups`. Next: you merge PR #2 | filled in at the Final |
+| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 (CI passed), merged with a merge commit, Render deploy live (`v7.1-web`); review follow-up committed on the local branch `docs/phase9-followups`. Next: you type `/ship-feature` on it | `87b35e8`, follow-up `137737b`, merged as `b4925b4`; review follow-up `2f9fee9` |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
 ## Baseline (Phase 0)
@@ -89,13 +89,12 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: merge PR #2, then ship the follow-up (zero Groq).** PR #2
-  (https://github.com/Tanmay-Singh-24/courselens/pull/2, branch `feat/private-uploads`)
-  holds Phase 9. Merge it with "Create a merge commit"; that deploys v7.1, and
-  `/api/health` should then say `v7.1-web`. The review's follow-up fixes sit on the local
-  branch `docs/phase9-followups` (cut from `feat/private-uploads`); after the merge, type
-  `/ship-feature` on that branch for a second PR. Then the Final (cheat sheet, summary,
-  resume bullets, interview Q&A).
+- **Next: ship the follow-up (zero Groq).** The review's follow-up fixes are committed on
+  the local branch `docs/phase9-followups`. Type `/ship-feature` on it for a second PR,
+  and merge that with "Create a merge commit" too. It changes only docs, a test and an
+  MCP docstring, all outside the Docker image, so the redeploy it triggers serves the
+  same app. Then the Final (cheat sheet, summary, resume bullets, interview Q&A).
+- **Done: PR #2 merged and deployed (section below).**
 - **Done: ship Phase 9.** `/ship-feature` ran every check (zero Groq), the reviewer said
   OK TO COMMIT on `origin/main...HEAD`, and after your yes it pushed `feat/private-uploads`
   and opened PR #2.
@@ -109,6 +108,22 @@ next phase's commit.
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Phase 9 shipped (2026-12-03)
+
+- `/ship-feature` (real run): branch `feat/private-uploads`, 2 commits, pushed after your
+  yes. PR: https://github.com/Tanmay-Singh-24/courselens/pull/2
+- CI (`test`): **success**, 16:55:29Z.
+- You merged with "Create a merge commit" at 17:05:43Z: merge commit `b4925b4` (parents
+  `7644497` and `137737b`), so every phase hash in this file is still valid.
+- Render deployed `main` (live by 17:06:52Z). `/api/health`: `ok`, build `v7.1-web`.
+- Live checks, read-only and zero Groq:
+  - `/api/health` sets no cookie.
+  - `/api/library` sets `cl_library` as HttpOnly, SameSite=Lax, one year, and Secure.
+    Secure proves the app reads Render's `X-Forwarded-Proto: https` itself.
+  - The library lists the 5 demo sources and nothing else.
+  - `/media/concept_cache.json` is now a 404.
+- Optional cleanup: the merged local branch, `git branch -d feat/private-uploads`.
 
 ## Phase 9 follow-up (2026-12-03): the shipping review's should-fixes
 
