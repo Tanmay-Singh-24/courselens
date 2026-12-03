@@ -16,8 +16,8 @@ next phase's commit.
 | 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
-| 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up filled in at Phase 8 |
-| 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
+| 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
+| 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | built; offline checks passed; the Skill-tool lock holds live; reviewer OK TO COMMIT after one FIX FIRST. Follow-up: you run the dry run, then the real push | filled in at the follow-up |
 | 9 | Ship one real feature end to end | not started | |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
@@ -35,6 +35,11 @@ next phase's commit.
 
 - **Push policy (2026-12-03):** keep phase commits local until Phase 8; nothing
   is pushed to `main` before then, so Render doesn't redeploy.
+- **Shipping (2026-12-03, Phase 8):** from Phase 8 on, changes reach GitHub only through
+  `/ship-feature` (the bundled `/ship` reserves that name): a branch, your yes, a PR. It
+  never merges; you merge on GitHub, and that is the deploy. The 12 setup commits plus
+  Phase 8 go out the same way, as the live check. Merge that PR with "Create a merge
+  commit", so the hashes in this file stay valid.
 - **Phase 7 servers (2026-12-03):** add both `github` and `playwright` to `.mcp.json`.
   GitHub authenticates with a fine-grained, read-only PAT for this repo only (not the
   `gh` login token, which can write to every repo). Playwright runs headless.
@@ -76,8 +81,78 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: Phase 8** (`/ship` + `docs/CLAUDE_WORKFLOW.md`). GitHub MCP is read-only, so
-  `/ship` would push and open the PR with `gh` (already logged in). Decide there.
+- **Next: Phase 8 follow-up (you type both commands; zero Groq).**
+  1. `/ship-feature dry-run`: expect the three checks; `/eval fake`, because the setup
+     commits touch `backend/config.py`, `graph.py`, `retry.py`, `dev_llm.py`,
+     `ingest/` and `evals/run_evals.py`; no UI check (nothing in `web/` or `api/`); the
+     reviewer on `origin/main...HEAD`; `find_keys.sh` exit 0; and a proposed branch name.
+     No branch, commit, push or PR.
+  2. `/ship-feature`: it creates the branch, resets local `main` to `origin/main`, asks
+     "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
+     once. Render does nothing until you merge (with "Create a merge commit").
+  3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Phase 8 checks (2026-12-03)
+
+All zero Groq. Your decisions this session: the name `/ship-feature`, the skill never
+merges (you do; a merge into `main` is the deploy), and the 12 local setup commits go out
+through the skill on a branch with a PR, as the live check.
+
+- **Docs checked first** (code.claude.com/docs/en/skills): the bundled `ship`,
+  `ship-local` and `steward` win over a project skill of the same name, and Claude Code
+  doesn't load ours (open question 3, closed). `disable-model-invocation: true` keeps the
+  description out of context and blocks the Skill tool. `allowed-tools` pre-approves for
+  the invoking turn and restricts nothing. `$ARGUMENTS` carries the mode.
+- **Built:** `.claude/skills/ship-feature/SKILL.md`; `scripts/find_keys.sh` (key scan of
+  the tree, the staged files and unpushed commits; names only; exit 2 when it can't
+  check); `tests/test_ship_skill.py` (3) and `tests/test_find_keys.py` (10);
+  `docs/CLAUDE_WORKFLOW.md`; `CLAUDE.md` (layout, a Ship line, the `dry-run` name, the
+  push rule, the Secrets rule points at the script); the reviewer's description says
+  `/ship-feature`.
+- **Offline:** ruff → All checks passed; `py_compile` → ok; `pytest -q` → **187 passed**
+  (174 + 13).
+- **The guards can fail** (each file restored from a copy, SHA-256 the same):
+  `disable-model-invocation: false`, `name: ship`, and `ruff check *` (or `Bash(git push
+  *)`) in `allowed-tools` each failed their `test_ship_skill.py` test. In
+  `find_keys.sh`: deleting the history scan failed
+  `test_a_key_removed_by_a_later_commit_is_still_found`; disabling the `origin/main`
+  guard failed `test_without_origin_main_it_refuses_instead_of_passing`; `-l` → `-n`
+  (prints the line) failed all 4 then-existing `test_an_untracked_key_…` cases; dropping
+  the `sk-` word-start failed `test_a_clean_repo_passes` (the kebab-case line); dropping
+  all three git-error exits failed `test_a_broken_git_makes_it_refuse_instead_of_passing`.
+  Dropping only the first one didn't: checks 2 and 3 read the same corrupt index and exit
+  2 anyway, so the test covers the script as a whole.
+- **Live lock:** a Skill-tool call for `ship-feature` (with `dry-run`, so a broken lock
+  couldn't change anything) was refused: "cannot be used with Skill tool due to
+  disable-model-invocation". It found the skill by name, so the new skill loaded in this
+  session without a restart.
+- **Key scan facts:** `git diff -G` and `git log -G` take extended regex (`{20,}` works;
+  checked in a scratch repo, where the regex source alone didn't match). An `sk-` key at
+  the start of a line, added and then removed, was found in history. On this repo, after
+  `git fetch`, the script exits 0, which covers the 12 unpushed commits.
+- **Facts found:** the repo is **public**; CI runs on `pull_request` and on push to `main`;
+  Render deploys only `main` (`render.yaml:11-13`); merge, squash and rebase merges are all
+  allowed; `gh` is logged in as `Tanmay-Singh-24`; `/api/health`'s `build` is the
+  hand-set `BUILD = "v7.0-web"` (`backend/config.py:20`), not a commit stamp.
+- **Reviewer, first pass: FIX FIRST.** The blocker: with only commits ahead of
+  `origin/main` (exactly the planned live check), "nothing uncommitted, skip step 6"
+  skipped creating the branch, so the push would have failed. Fixed: on `main` it always
+  branches, then `git branch -f main origin/main`; it commits only when there are files
+  to commit. Should-fixes taken: the history scan (a key added then removed still ships),
+  `git status -uall` (a folder showed as one line and would be staged whole), `sk-` in
+  the pattern, `gh pr view` before the question, "dry-run changes nothing" was untrue
+  (fetch, `chroma_store/`, `.playwright-mcp/`), and four overstated rows in the workflow
+  doc (the hook isn't a pure lock, the deny rule covers Node-side code only, `github` is
+  hosted, the dev-flag code does ship). Nits taken: exact `allowed-tools` (`ruff check *`
+  would pre-approve `--fix`), `retry.py` and `dev_llm.py` in the eval triggers, a
+  single-quoted PR title. Not taken: pinning PyYAML (same pattern as Phase 5's test).
+- **Reviewer, second pass: OK TO COMMIT**, no blockers. Its two nits, both taken: `sk-`
+  must start a word (`ask-the-reviewer-…` matched), and a failing git now gives exit 2
+  instead of a quiet pass.
+- **`chroma_store/`:** pytest changed `chroma.sqlite3` and `data_level0.bin` again. Not
+  committed.
+- **Not checked yet:** `/ship-feature dry-run` and a real `/ship-feature`, both typed by
+  you. That's the follow-up (above).
 
 ## Phase 7 follow-up checks (2026-12-03): live in Claude Code
 
@@ -424,10 +499,9 @@ All zero Groq. Each live check spawned the `reviewer` subagent.
    of the day.
 2. **Shared key.** Does the Render app use the same Groq account? Limits are per
    account, so the Phase 9 full eval would eat the live demo's daily budget.
-3. **`/ship` name.** This Claude app already has a built-in `/ship` command. The
-   Phase 8 skill may need another name (for example `/ship-feature`). Decide in
-   Phase 8 after checking the docs. The reviewer's description
-   (`.claude/agents/reviewer.md:3`) says "or from /ship"; update it to the final name.
+3. **Resolved in Phase 8.** **`/ship` name.** The skills docs say the bundled `ship`,
+   `ship-local` and `steward` win and a project skill with that name isn't loaded, so
+   the skill is `/ship-feature`. The reviewer's description now says so.
 4. **README drift.** The README says every query appends to `query_log.csv`, but
    only the legacy Streamlit UI does that; the FastAPI app never logs. Fix the
    README line, or log from `api/main.py` (a live-app change, needs your OK)?

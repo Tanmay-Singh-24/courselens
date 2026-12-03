@@ -775,3 +775,110 @@ resolves against the workspace root, the repo, so `before.png` lands next to
 appeared in the repo root. The fix is the `CLAUDE.md` rule: leave screenshots
 unnamed, or name them `.playwright-mcp/before.png`, which is gitignored.
 </details>
+
+---
+
+## Phase 8 — `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md`
+
+### 1. What it is
+`/ship-feature` is a project skill: a written procedure that takes a finished change
+through the offline checks, a free eval or UI check when the change needs one, the
+`reviewer` subagent and a key scan (`scripts/find_keys.sh`). Then it commits the change on
+a branch and, after a yes in chat, pushes the branch and opens a pull request.
+`/ship-feature dry-run` runs every check with no branch, commit, push or PR.
+`docs/CLAUDE_WORKFLOW.md` is the one-page map of the whole setup: what loads, the path
+from an idea to the live app, the Groq cost of each step, and what stops each mistake.
+
+### 2. Why we added it
+Phases 2–7 built the pieces (hook, safeguards, `/eval`, reviewer, MCP servers). Without
+one procedure that runs them in order, every ship depends on remembering each step, and
+the review or the key check is the easy one to skip. The skill fixes the order and turns
+the risky step, publishing to a public repo, into a question you answer. It stops at the
+PR because in this repo a merge into `main` is the deploy.
+
+### 3. How it works, step by step
+1. **The name** (folder `.claude/skills/ship-feature/`). The command name is the folder
+   name. `ship` was the plan, but the skills docs say the bundled `/ship`, `ship-local`
+   and `/steward` win over a project skill of the same name, and Claude Code doesn't load
+   ours at all. `test_its_name_is_not_reserved` (`tests/test_ship_skill.py:36`) keeps
+   it that way.
+2. **Only you can start it** (`SKILL.md:4`, `disable-model-invocation: true`). Claude
+   doesn't see the description, and the Skill tool refuses the call. Checked live: a
+   Skill-tool call came back "cannot be used with Skill tool due to
+   disable-model-invocation". `test_only_the_user_can_start_it` (line 31).
+3. **Pre-approved: only the three checks** (`SKILL.md:5`). `allowed-tools` lets ruff,
+   `py_compile` and pytest run without a permission prompt for that turn, word for word
+   as `CLAUDE.md` writes them. A wildcard like `ruff check *` would also pre-approve
+   `ruff check --fix`, which edits files. `allowed-tools` grants and never restricts, so
+   `git push` and `gh` keep their permission prompt on top of the chat question.
+   `test_only_the_offline_checks_are_pre_approved` (line 41) reads the commands
+   from `CLAUDE.md`, so the two can't drift.
+4. **What ships** (section 1, line 17): the branch's commits not on `origin/main` plus
+   uncommitted changes. `git status --short -uall` lists each new file, not just its
+   folder. `chroma_store/`, `media_store/`, `.env` and stray files (probes, screenshots)
+   are left out, and the report says so.
+5. **Checks** (sections 2–4, lines 30–56): the three offline checks; `/eval fake`
+   only if retrieval, prompts, the grader, the model path or the harness changed;
+   Playwright on `courselens-fake` only if `web/` or `api/` changed; the `reviewer` on
+   the uncommitted changes and `origin/main...HEAD`, stopping on `FIX FIRST`.
+6. **Keys** (section 5, line 57; `scripts/find_keys.sh`). One pattern (line 11): GitHub,
+   Groq and `sk-` keys, each with 20+ key characters, so a regex that only mentions a
+   prefix doesn't match, and `sk-` must start a word, so `ask-the-reviewer-…` doesn't
+   either. Three scans: `git grep --untracked -lIE` for the working tree with new files
+   (line 23), `git diff --cached --name-only -G` for staged copies (line 32), and `git log
+   origin/main..HEAD --name-only -G` for unpushed commits (line 37). The last one matters
+   because a key added in one commit and deleted in the next is still published by the
+   push. All three print names or hashes, never the line. The script fails closed: no
+   `origin/main` (line 14) or a git error gives exit 2, never a quiet "nothing found".
+   `tests/test_find_keys.py` runs the real script in throwaway repos, with fake keys built
+   at run time so the test file itself holds none. **The dry run ends here** (line 66).
+7. **Branch and commit** (section 6, line 68). On `main`, `git switch -c <branch>`
+   takes uncommitted work and local commits along, then `git branch -f main origin/main`
+   points local `main` back at GitHub's. Nothing is lost, because the commits are on the
+   branch, and a squash merge later can't leave local `main` diverged. Files are staged by
+   name, never `git add -A` (it would sweep in `chroma_store/`), and the scan runs again
+   on what's staged before the commit.
+8. **Push, PR, CI** (sections 7–8, lines 79 and 94). `gh pr view` first, so a second
+   run knows it's updating an open PR. It shows the commits, `git diff --stat` and the PR
+   text, asks once, then runs `git push -u origin <branch>` and `gh pr create`. The
+   `github` MCP server stays read-only: `git` and `gh` do the writing, and MCP reads CI
+   once. It never merges, pushes `main` or force-pushes (line 109). You click Merge,
+   and that push to `main` makes Render redeploy (`render.yaml:11-13`).
+
+### 4. Interview answer (one sentence)
+"I wrote a `/ship-feature` skill that only a human can start: it runs lint, compile and
+tests, a free fake-model eval or headless UI check when relevant, a read-only reviewer
+subagent and a tested key scan over the tree, the index and unpushed history, then
+commits on a branch and asks before pushing and opening the PR, and stops there because
+in this repo a merge to `main` is the deploy."
+
+### 5. What could go wrong
+"Never merges" is an instruction, not a lock. `gh` is logged in with a token that can
+merge, so a Claude that ignored the skill could run `gh pr merge` and deploy. What stands
+in the way today is the instruction, the permission prompt on `gh`, and you reading the
+command before you approve it. `docs/CLAUDE_WORKFLOW.md` section 4 says so instead of
+calling it a lock. A deny rule for `gh pr merge` would be a speed bump (`gh api` can merge
+too); a narrower token for `gh` would be a real lock.
+
+### 6. Self-check
+**Q1. Why can't the skill be called `/ship`, and how would you notice?**
+<details><summary>Answer</summary>
+
+The desktop app bundles `/ship` (and `ship-local`, `/steward`), and the skills docs say a
+bundled skill with a reserved name wins: Claude Code doesn't load the project skill at
+all. You'd notice because typing `/ship` runs the app's own procedure, not ours. The
+folder is `ship-feature`, and `test_its_name_is_not_reserved` fails if the folder or a
+`name:` field is set to a reserved name.
+</details>
+
+**Q2. The working tree is clean. Why does `find_keys.sh` also scan `git log
+origin/main..HEAD`?**
+<details><summary>Answer</summary>
+
+A push sends every commit, not just the final files. If one commit added a key and the
+next deleted it, the tree and the net diff look clean, but the key is in the first commit
+on GitHub, where a public repo shows it to anyone. `git log -G` matches lines added or
+removed in each commit, so it names that commit and the file.
+`test_a_key_removed_by_a_later_commit_is_still_found` fails without that line (checked by
+deleting it).
+</details>

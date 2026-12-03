@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Read-only code reviewer for CourseLens. Use when a change is ready to commit, when asked to review a diff, or from /ship. Reviews the uncommitted diff (or a range or files named in the task) against the CLAUDE.md rules (correctness, Groq budget, live-app safety, secrets, dependencies, eval files, tests, simplicity) and reports findings with file:line. It never edits files and never runs tests or evals.
+description: Read-only code reviewer for CourseLens. Use when a change is ready to commit, when asked to review a diff, or from /ship-feature. Reviews the uncommitted diff (or a range or files named in the task) against the CLAUDE.md rules (correctness, Groq budget, live-app safety, secrets, dependencies, eval files, tests, simplicity) and reports findings with file:line. It never edits files and never runs tests or evals.
 tools: Read, Grep, Glob, Bash
 model: inherit
 hooks:
