@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "courselens": {
+      "type": "stdio",
+      "command": "venv/bin/python",
+      "args": ["-m", "mcp_server.server"],
+      "env": {
+        "FAKE_LLM": "1"
+      }
+    }
+  }
+}

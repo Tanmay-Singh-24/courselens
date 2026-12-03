@@ -14,8 +14,8 @@ next phase's commit.
 | 2 | After-edit hook: ruff + pytest after `.py` edits | done; fired live at the Phase 4 session start | `c865ac3` |
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
 | 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
-| 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | filled in at Phase 6 |
-| 6 | CourseLens MCP server (`mcp_server/`) | not started | |
+| 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
+| 6 | CourseLens MCP server (`mcp_server/`) | built; offline + real stdio checks passed; the in-Claude-Code check waits for the next session | filled in at the follow-up |
 | 7 | GitHub MCP + Playwright MCP | not started | |
 | 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
 | 9 | Ship one real feature end to end | not started | |
@@ -44,8 +44,51 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
   in.
-- Start Phase 6. (A new session also loads the updated reviewer instructions and
-  `CLAUDE.md`; the Phase 5 session's reviewer kept the text it started with.)
+- **Finish Phase 6 first (zero Groq).** Approve the `courselens` server when Claude
+  Code asks (or in `/mcp`). Then Claude calls `mcp__courselens__library`,
+  `mcp__courselens__search` (for example "What is a priority queue?") and
+  `mcp__courselens__ask`, and checks that the `ask` answer starts with `[FAKE_LLM]`,
+  shows `total_tokens: 0`, and that `.llm_cache/` still doesn't exist. Record it here,
+  fill in the Phase 6 hash, commit the follow-up, then start Phase 7.
+
+## Phase 6 checks (2026-12-03)
+
+All zero Groq. Your two decisions this session: add `mcp==2.3.0` to a new
+`requirements-dev.txt` (CI installs it too), and make `ask` fake-only.
+
+- **Offline, after the review fixes:** `ruff check backend frontend api tests scripts
+  mcp_server` → All checks passed. `py_compile` (now including `mcp_server/server.py`)
+  → ok. `pytest -q` → **165 passed** (154 + 11 new); each real-process test takes
+  about 1 s. `pip check` → no broken requirements.
+- **stdout probe:** started with stdin closed, the real server exits 0 with
+  `stdout=b''`. A probe that prints `stray banner` before running the same module gives
+  `stdout=b'stray banner\n'`, so `test_server_prints_nothing_to_stdout` can fail.
+- **`chroma_store/`:** every pytest run rewrites `chroma.sqlite3`, the old suite on
+  its own included (checksums before and after each run), and the stdio test also
+  touched `data_level0.bin` once. Not new, and not committed (see `CLAUDE.md` rules).
+- **Real stdio round trip** (a scratch script that reads `command`, `args` and `env`
+  from `.mcp.json`, plus a dummy key): tools `library`, `search`, `ask`. `library`
+  listed the 5 demo sources. `search "What is a priority queue?" k=3` returned
+  `lecture_graph_algorithms @ 0:00` (1.184), `lecture_data_structures @ 0:00` (1.256)
+  and a sorting-slides figure (1.369). `ask` returned `[FAKE_LLM] …` answers with
+  `total_tokens: 0`. The off-corpus "Who won the 2018 World Cup?" got answered too,
+  because the fake grader always says relevant (open question 5). `.llm_cache/` was
+  never created.
+- **Not yet checked in Claude Code itself:** this session didn't load the new
+  `.mcp.json` (ToolSearch "courselens" → no tools), and `claude` isn't on this shell's
+  PATH, so `claude mcp list` couldn't run. See "Next session: do first".
+- **Reviewer:** **OK TO COMMIT**, no blockers. Should-fixes, all done:
+  - The stdio test's docstring claimed it proved stdout stays clean. It didn't: the
+    SDK client logs a non-JSON line and carries on. The reviewer's suggested
+    `message_handler` check didn't work either (the probe's line was logged, but the
+    handler got nothing), so a separate test now reads stdout directly. The study
+    notes no longer make the false claim.
+  - `CLAUDE.md` Checks: install `requirements-dev.txt` first, or pytest stops at
+    collection.
+  - New tests: `ask` with a blank question, and a fresh thread on every `ask`.
+  - Nits done: the `search` description says k is capped at 10; `ask` strips the
+    question like `/api/ask`; `CLAUDE.md` says the server needs sessions started in
+    this folder; the stdio test prints the answer if the demo library is missing.
 
 ## Phase 5 checks (2026-12-03)
 

@@ -534,3 +534,114 @@ can't use Bash until the venv exists. The `onFailure` path was proved live with 
 guard that crashes with exit 1: "failed; blocking because onFailure is "block"". The
 missing interpreter itself wasn't tested.
 </details>
+
+---
+
+## Phase 6 — CourseLens MCP server
+
+### 1. What it is
+MCP (Model Context Protocol) is a standard way for an AI app to call tools that live
+in a separate process. `mcp_server/server.py` is a small MCP server that gives Claude
+Code three tools over this repo's course library: `library` (what's in it), `search`
+(the chunks retrieval returns for a query, with distances) and `ask` (the whole
+question graph, fake model only). Claude Code starts it from `.mcp.json` and sees the
+tools as `mcp__courselens__library`, `mcp__courselens__search` and
+`mcp__courselens__ask`.
+
+### 2. Why we added it
+To see what retrieval returns for a question, Claude used to write a throwaway Python
+snippet every time. Now it's one typed tool call. `search` shows the raw top-k chunks,
+the thing that decides answer quality, at zero Groq. `ask` runs the whole graph for
+free under `FAKE_LLM`, which Phase 8's `/ship` dry runs need. It's also a concrete
+answer to "have you built an MCP server?"
+
+### 3. How it works, step by step
+1. **The SDK.** `requirements-dev.txt` pins `mcp==2.3.0`, the official Python SDK
+   (v2 API: `MCPServer`, `server.py:14`). It's dev-only: the image installs
+   `requirements.txt` alone (`Dockerfile:24-25`), and `.dockerignore` already lists
+   `mcp_server/` and `.mcp.json`. CI installs both files (`ci.yml:31`) so the new tests
+   run there.
+2. **`.mcp.json`** (format checked against code.claude.com/docs/en/mcp): under
+   `mcpServers`, the `courselens` entry is `type: stdio`, `command: venv/bin/python`,
+   `args: ["-m", "mcp_server.server"]`, `env: {"FAKE_LLM": "1"}`. Claude Code starts
+   that process and sends JSON-RPC messages over its stdin and stdout. `env` sets
+   `FAKE_LLM` for the server process only, never for Claude Code or the web app.
+3. **Tools.** `@server.tool()` turns a type-hinted function into a tool. The hints
+   become its JSON schema (`query: str, k: int = TOP_K` → `query` required, `k`
+   defaults to 5) and the docstring becomes the description Claude reads.
+   - `library` (`server.py:30-44`): sources, chunk counts and types. The same loop as
+     `api/main.py`'s `library()`, copied so the live app's code isn't touched.
+   - `search` (`server.py:47-60`): `similarity_search_with_score`, the same Chroma
+     query that `graph.retrieve` runs (`graph.py:151`), plus the distance (lower =
+     closer). `k` is clamped to 1-10 (line 54); an empty query is refused (line 53).
+   - `ask` (`server.py:63-81`): line 68 refuses unless `FAKE_LLM` is set. That's the
+     same value, read once at import (`config.py:119`), that `make_llm` used to pick
+     `FakeLLM` (`graph.py:44`), so if the check passes, the model is fake. Each call
+     gets a fresh thread (line 74).
+4. **`ToolError` vs a crash.** Raising `ToolError` is an expected failure: Claude gets
+   `is_error: true` and my message. Any other exception counts as a crash: Claude sees
+   only "Error executing tool X", and the traceback goes to the server's log.
+5. **stdout belongs to the protocol.** Over stdio, every line on stdout must be a
+   JSON-RPC message. While it serves, the SDK points the process's stdout at stderr
+   and keeps a private copy for its own messages, so a stray `print` inside a tool
+   misses the wire. What runs before that is the risk: importing the backend
+   (fastembed, Chroma, LangChain). `test_server_prints_nothing_to_stdout` starts the
+   server with stdin already closed, so it imports everything, serves nothing and
+   exits, and asserts its stdout is empty.
+6. **Sync tools.** The SDK runs a plain `def` tool in a worker thread
+   (`anyio.to_thread.run_sync`), so a slow search doesn't block the message loop.
+7. **Tests** (`tests/test_mcp_server.py`, 11 tests). Nine talk to the server in-process
+   through the SDK's own `Client(S.server)`, with a stub store or a stub
+   `get_response`: tool list and schema, library counts, labels and rounding, the `k`
+   clamp, the empty query, the `ask` refusal (its stub fails the test if the graph is
+   reached), the `ask` reply shape, a blank question, and a fresh thread per call.
+   Two start the real process: one calls `ask` over stdio with `FAKE_LLM=1` and a
+   dummy key, the way `.mcp.json` does (line 150), and one checks stdout (line 160).
+8. **When Claude Code sees it.** The session that created `.mcp.json` didn't load it
+   (a ToolSearch for "courselens" found nothing), the same as the new agent in Phase 5.
+   A project-scoped server also needs a one-time approval in an interactive session.
+   `claude mcp reset-project-choices` undoes that choice.
+9. **The reviewer caught a false claim.** My first stdio test said it proved "nothing
+   but protocol messages reaches stdout". The reviewer pointed out that the SDK's
+   client logs a line that isn't JSON and carries on, so the tool call still passes. Its
+   suggested fix, a `message_handler` that collects those errors, didn't work either.
+   A probe server that printed `stray banner` first: the client logged "Failed to parse
+   JSONRPC message", but the handler got nothing (the line arrives while the client is
+   still connecting). So the stdout test reads the process's stdout directly. The same
+   probe through it: `stdout=b'stray banner\n'`, while the real server gives `b''`.
+
+### 4. Interview answer (one sentence)
+"I wrote a small stdio MCP server that exposes my RAG app's library and raw retrieval
+to Claude Code as typed tools, so the agent can check what retrieval returns for any
+question at zero API cost, and the one tool that runs the full LLM graph refuses to
+run unless the server started with a fake model."
+
+### 5. What could go wrong
+Something prints to stdout while the server starts up: a stray `print`, or a library
+banner at import. The client then reads a line that isn't JSON-RPC. The Python SDK's
+client logs it and carries on, so tool calls still look fine. How Claude Code's own
+client reacts isn't documented, and the failure would show up far from its cause.
+Handling: `test_server_prints_nothing_to_stdout` fails on any byte of startup stdout.
+A second, easier one: a fresh clone without `pip install -r requirements-dev.txt`
+fails with `ModuleNotFoundError: mcp`, the server shows as failed in `/mcp`, and pytest
+can't collect the test file.
+
+### 6. Self-check
+**Q1. `.mcp.json` already sets `FAKE_LLM=1`. Why check it again inside `ask`?**
+<details><summary>Answer</summary>
+
+Config can be bypassed: someone starts `venv/bin/python -m mcp_server.server` by hand,
+or edits `.mcp.json`. The check in code keeps "this tool can never spend Groq" true
+whatever starts the server. `test_ask_refuses_without_fake_llm` proves the graph is
+never reached when the flag is off.
+</details>
+
+**Q2. Why does `search` return distances when the app never uses them?**
+<details><summary>Answer</summary>
+
+Retrieval has no relevance floor. It always returns the top k, even for an off-corpus
+question (see `_cited_sources` in `backend/graph.py`). The distance shows how close the
+best chunk really is. In the live check, "What is a priority queue?" got a
+graph-algorithms lecture at distance 1.184. That's a near miss the grader has to catch,
+and exactly what you'd look at when tuning retrieval.
+</details>

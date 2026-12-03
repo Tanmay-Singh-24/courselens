@@ -16,6 +16,8 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
 - `.claude/`: hook wiring `settings.json`, skills in `skills/` (`/eval`), the read-only `reviewer` subagent in `agents/`
 - `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`)
+- `mcp_server/server.py` + `.mcp.json`: the `courselens` MCP server (stdio, dev-only, started with `FAKE_LLM=1`). Tools: `library`, `search` (local retrieval with distances) and `ask` (refuses unless `FAKE_LLM=1`). Its command uses relative paths, so start sessions in this folder
+- `requirements-dev.txt`: dev-only packages (the `mcp` SDK). CI installs it; the Docker image doesn't
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
 - `frontend/app.py`: old Streamlit UI, not deployed
@@ -24,9 +26,10 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `docs/SETUP_PROGRESS.md`, `docs/STUDY_NOTES.md`: progress and study notes for the Claude Code setup
 
 ## Checks (offline, run any time)
+- First time in a venv: `venv/bin/pip install -r requirements-dev.txt` (the MCP tests import `mcp`; without it pytest stops at collection)
 - Tests: `venv/bin/python -m pytest -q`
-- Lint: `venv/bin/ruff check backend frontend api tests scripts`
-- Compile: `venv/bin/python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py`
+- Lint: `venv/bin/ruff check backend frontend api tests scripts mcp_server`
+- Compile: `venv/bin/python -m py_compile backend/*.py backend/ingest/*.py backend/evals/run_evals.py frontend/app.py api/main.py mcp_server/server.py`
 - CI (`.github/workflows/ci.yml`) runs the same three with a dummy Groq key.
 - A hook (`.claude/settings.json` → `scripts/after_edit.sh`) runs ruff on the file and the full pytest suite after every `.py` edit. If it reports a failure, fix it before moving on.
 - Review: before committing, ask the `reviewer` subagent to review the uncommitted changes. It is read-only (its Bash is limited to `git diff/log/show/status/grep/ls-files`), costs no Groq, and ends with `VERDICT: FIX FIRST` or `OK TO COMMIT`.
@@ -42,7 +45,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - Groq's free tier is the only funded API, and its limits are per account (the live app shares them).
 - Before running anything that calls real Groq, tell the user the estimated number of calls and wait for an OK.
 - Calls Groq: `/api/ask` (2 calls, about 2k tokens for a first question), ingestion (Whisper, vision captions), the Course Map for sources without cached concepts, the eval harness.
-- No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite.
+- No Groq: retrieval, `/api/library`, `/api/concept`, `/api/health`, the test suite, every `courselens` MCP tool.
 - Dev flags (`backend/config.py`), all off by default and never set on Render:
   - `FAKE_LLM=1`: canned replies, zero Groq calls (ingestion is blocked). Use it for all workflow testing: hooks, MCP, `/ship` dry runs. Its answers and scores only prove the wiring works, never quality.
   - `LLM_CACHE=1`: an identical request (model + params + messages) is answered from `.llm_cache/`. Delete that folder to reset.
