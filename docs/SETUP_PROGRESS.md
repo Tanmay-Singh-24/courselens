@@ -15,7 +15,7 @@ next phase's commit.
 | 3 | Groq safeguards: `FAKE_LLM`, `LLM_CACHE`, `QUOTA_GUARD` | done; review follow-up: `LLM_CACHE` network proof | `36d18e1`, follow-up `35a0979` |
 | 4 | `run_evals --quick` + `/eval` skill | done; real quick run passed, `/eval fake` confirmed live | `077f012`, follow-up `34babe9` |
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
-| 6 | CourseLens MCP server (`mcp_server/`) | built; offline + real stdio checks passed; the in-Claude-Code check waits for the next session | filled in at the follow-up |
+| 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up filled in at Phase 7 |
 | 7 | GitHub MCP + Playwright MCP | not started | |
 | 8 | `/ship` skill + `docs/CLAUDE_WORKFLOW.md` | not started | |
 | 9 | Ship one real feature end to end | not started | |
@@ -44,12 +44,12 @@ next phase's commit.
 - **Open the session in the `CourseLens` folder** (not `~/VSCode`). Project
   settings, the hook, skills and `CLAUDE.md` load from the folder the session starts
   in.
-- **Finish Phase 6 first (zero Groq).** Approve the `courselens` server when Claude
-  Code asks (or in `/mcp`). Then Claude calls `mcp__courselens__library`,
-  `mcp__courselens__search` (for example "What is a priority queue?") and
-  `mcp__courselens__ask`, and checks that the `ask` answer starts with `[FAKE_LLM]`,
-  shows `total_tokens: 0`, and that `.llm_cache/` still doesn't exist. Record it here,
-  fill in the Phase 6 hash, commit the follow-up, then start Phase 7.
+- **Nothing else pending from Phase 6;** its live check passed (see "Phase 6
+  checks").
+- **Start Phase 7 (GitHub MCP + Playwright MCP)** once you've reviewed the Phase 6
+  follow-up. Check the current official docs for the `.mcp.json` format first, and
+  ask before adding any server or package. Fill in the Phase 6 follow-up hash in the
+  Phase 7 commit.
 
 ## Phase 6 checks (2026-12-03)
 
@@ -74,9 +74,32 @@ All zero Groq. Your two decisions this session: add `mcp==2.3.0` to a new
   `total_tokens: 0`. The off-corpus "Who won the 2018 World Cup?" got answered too,
   because the fake grader always says relevant (open question 5). `.llm_cache/` was
   never created.
-- **Not yet checked in Claude Code itself:** this session didn't load the new
-  `.mcp.json` (ToolSearch "courselens" → no tools), and `claude` isn't on this shell's
-  PATH, so `claude mcp list` couldn't run. See "Next session: do first".
+- **The build session couldn't check it in Claude Code:** it didn't load the new
+  `.mcp.json` (ToolSearch "courselens" → no tools), and `claude` isn't on that shell's
+  PATH, so `claude mcp list` couldn't run.
+- **Live in Claude Code (follow-up session, 2026-12-03):** the session started in
+  this folder, and `courselens` showed as "still connecting", then connected by itself.
+  No approval prompt came up in this session, and `.claude/settings.json` has no MCP
+  entry (there's no `settings.local.json`), so any approval was stored outside the
+  repo. ToolSearch found `mcp__courselens__library`, `search` and `ask`, and the
+  server's instructions loaded. Connecting also proves the relative command
+  (`venv/bin/python -m mcp_server.server`) works from this folder.
+  - `library` → the 5 demo sources: `data_structures_slides` (4 chunks, pdf_figure +
+    pdf_text), `lecture_data_structures` (1, audio), `lecture_graph_algorithms` (2,
+    audio), `me_at_the_zoo` (1, audio), `sorting_algorithms_slides` (3, pdf_figure +
+    pdf_text).
+  - `search "What is a priority queue?" k=3` → the same three as the stdio run:
+    `lecture_graph_algorithms @ 0:00` (1.184), `lecture_data_structures @ 0:00`
+    (1.256), `sorting_algorithms_slides — Figure (p.1)` (1.369).
+  - `ask "What is a priority queue?"` → `[FAKE_LLM] Welcome to lecture 3 …
+    [lecture_graph_algorithms @ 0:00]`, 1 attempt, verdict relevant (reason "fake
+    grader"), `total_tokens: 0`.
+  - `ask "Who won the 2018 World Cup?"` → `[FAKE_LLM] Alright, so here we are in front
+    of the elephants … [me_at_the_zoo @ 0:00]`, 1 attempt, `total_tokens: 0`. This
+    off-corpus question got answered again, because the fake grader always says
+    relevant (open question 5). The gold set expects a refusal for it (`OOC2`).
+  - `.llm_cache/` was absent before and after the calls. `git status` showed only the
+    usual `chroma_store/chroma.sqlite3` change, not committed.
 - **Reviewer:** **OK TO COMMIT**, no blockers. Should-fixes, all done:
   - The stdio test's docstring claimed it proved stdout stays clean. It didn't: the
     SDK client logs a non-JSON line and carries on. The reviewer's suggested

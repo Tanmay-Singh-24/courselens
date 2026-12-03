@@ -600,7 +600,10 @@ answer to "have you built an MCP server?"
 8. **When Claude Code sees it.** The session that created `.mcp.json` didn't load it
    (a ToolSearch for "courselens" found nothing), the same as the new agent in Phase 5.
    A project-scoped server also needs a one-time approval in an interactive session.
-   `claude mcp reset-project-choices` undoes that choice.
+   `claude mcp reset-project-choices` undoes that choice. The next session in this
+   folder loaded it by itself ("still connecting", then connected) with no approval
+   prompt, so any earlier choice is stored outside the repo. All three tools then
+   worked live, with zero Groq.
 9. **The reviewer caught a false claim.** My first stdio test said it proved "nothing
    but protocol messages reaches stdout". The reviewer pointed out that the SDK's
    client logs a line that isn't JSON and carries on, so the tool call still passes. Its
