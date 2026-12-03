@@ -1068,9 +1068,9 @@ to open."
 The numbers go stale. A new full eval rewrites `results.md`, a new test changes the
 count, a new phase changes the table, and the cheat sheet would still say 96% and 210.
 A stale number on a resume is worse than a missing one, because an interviewer can
-check it against the repo. Handling: each number's source is listed, so
-updating means re-reading one file. When `results.md` or the test count changes, update
-both docs in the same PR.
+check it against the repo. Handling: each number's source is listed, so updating means
+re-reading one file. When `results.md` or the test count changes, update both docs in
+the same PR.
 
 ### 6. Self-check
 **Q1. Why do the interview answers name functions instead of giving file:line

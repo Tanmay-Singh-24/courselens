@@ -54,7 +54,7 @@ Pick 2–4. Each one is something you can defend for five minutes.
   - it measures hit-rate@5, LLM-judged groundedness and refusal accuracy, with and
     without the grader. The last full run scored 100% hit-rate@5 and 96–100%
     groundedness;
-  - Found and corrected two artifacts in refusal scoring. One counted only the
+  - found and corrected two artifacts in refusal scoring. One counted only the
     grader's own refusal wording. The other missed curly apostrophes and one phrasing.
 - Fixed a **privacy leak** on the live site, where visitors could see each other's
   uploads:
