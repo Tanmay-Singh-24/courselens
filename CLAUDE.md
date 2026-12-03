@@ -31,6 +31,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `chroma_store/`, `media_store/`: the demo library, committed and baked into the Docker image
 - `docs/SETUP_PROGRESS.md`, `docs/STUDY_NOTES.md`: progress and study notes for the Claude Code setup
 - `docs/CLAUDE_WORKFLOW.md`: how the setup fits together, from an idea to the live app, with the Groq cost of each step
+- `docs/CHEAT_SHEET.md`, `docs/INTERVIEW_PREP.md`: the Final's one-page cheat sheet, and its summary, resume bullets and interview Q&A
 
 ## Checks (offline, run any time)
 - First time in a venv: `venv/bin/pip install -r requirements-dev.txt` (the MCP tests import `mcp`; without it pytest stops at collection)

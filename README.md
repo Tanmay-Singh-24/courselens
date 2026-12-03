@@ -228,8 +228,9 @@ The image ships the embedding model (no slow first boot) and the demo library. T
 volumes persist uploads across restarts; without them the disk resets to the demo
 library on every restart. A volume created before v7.1 still holds its uploads in the
 shared demo collection, visible to every browser: start fresh volumes when upgrading.
-A `HEALTHCHECK` polls `/api/health`. YouTube ingestion is off by default in containers (datacenter IPs are blocked by YouTube); re-enable from
-a home IP with `-e ENABLE_YOUTUBE=1`. ffmpeg is bundled through `imageio-ffmpeg`.
+A `HEALTHCHECK` polls `/api/health`. YouTube ingestion is off by default in containers
+(datacenter IPs are blocked by YouTube); re-enable from a home IP with
+`-e ENABLE_YOUTUBE=1`. ffmpeg is bundled through `imageio-ffmpeg`.
 
 ## Roadmap
 

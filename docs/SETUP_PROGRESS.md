@@ -18,8 +18,8 @@ next phase's commit.
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
-| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 (CI passed), merged with a merge commit, Render deploy live (`v7.1-web`); review follow-up committed on the local branch `docs/phase9-followups`. Next: you type `/ship-feature` on it | `87b35e8`, follow-up `137737b`, merged as `b4925b4`; review follow-up `2f9fee9` |
-| — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
+| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 and its review follow-up as PR #3 (CI passed on both), both merged with merge commits, Render deploy live (`v7.1-web`) | `87b35e8`, follow-up `137737b`, merged as `b4925b4`; review follow-up `2f9fee9` and `da3b21e`, merged as `bde6cc9` |
+| — | Final: cheat sheet, summary, resume bullets, interview Q&A | done; `docs/CHEAT_SHEET.md` and `docs/INTERVIEW_PREP.md`, every number traced to its source (measured, or marked as an estimate); committed locally on `docs/final-wrapup`. Next: you type `/ship-feature` | on `docs/final-wrapup` |
 
 ## Baseline (Phase 0)
 
@@ -89,11 +89,11 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: ship the follow-up (zero Groq).** The review's follow-up fixes are committed on
-  the local branch `docs/phase9-followups`. Type `/ship-feature` on it for a second PR,
-  and merge that with "Create a merge commit" too. It changes only docs, a test and an
-  MCP docstring, all outside the Docker image, so the redeploy it triggers serves the
-  same app. Then the Final (cheat sheet, summary, resume bullets, interview Q&A).
+- **Next: ship the Final (zero Groq).** Type `/ship-feature` on `docs/final-wrapup`
+  (cut from `main` at `bde6cc9`). It holds the PR #3 record, the second review's five
+  nits and the Final. Merge with "Create a merge commit". That completes the setup build.
+- **Done: the Final (section below).**
+- **Done: PR #3 merged and deployed (section below).**
 - **Done: PR #2 merged and deployed (section below).**
 - **Done: ship Phase 9.** `/ship-feature` ran every check (zero Groq), the reviewer said
   OK TO COMMIT on `origin/main...HEAD`, and after your yes it pushed `feat/private-uploads`
@@ -109,6 +109,85 @@ next phase's commit.
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
 
+## Final (2026-12-03): cheat sheet and interview prep
+
+- **What:**
+  - `docs/CHEAT_SHEET.md`, one page: the app in four lines, commands with their Groq
+    cost, one line per phase, the numbers to remember, locks versus instructions, and
+    the Never list.
+  - `docs/INTERVIEW_PREP.md`: a summary, resume bullets (long and short), and 14
+    interview questions, each answer ending with the files to open.
+  - A "Final" section in `docs/STUDY_NOTES.md`, and a layout line in `CLAUDE.md`.
+- **Sources:**
+  - Eval numbers from `backend/evals/results.md`, and the gold-set breakdown from the
+    README.
+  - In this file: costs from "Baseline", memory from "Decisions", and the 19 guards from
+    "Phase 9 follow-up".
+  - The test counts from `pytest -q` and `tests/test_private_library.py`.
+
+  Nothing new was measured, and no number was rounded up. The full eval's 139 calls
+  is Phase 0's estimate, and the docs say so.
+- **Checks on the docs themselves:**
+  - Every function the answers name was grepped in the code: `grade`,
+    `_route_after_grade`, `make_llm`, `_is_refusal`, `_readable`, `library_id`, `media`
+    and `search`, plus `MAX_RETRIEVAL_ATTEMPTS` and `BUILD`.
+  - Every file path they name exists.
+  - The study notes' new line ranges were printed and match.
+- **Reviewer, first pass: FIX FIRST.** It fact-checked every claim against the code and
+  these records.
+  - **Two blockers:**
+    - The full eval's 139 calls was called "measured", but it is Phase 0's estimate.
+    - "GitHub access is read-only" was listed as a lock, though only the MCP server is
+      read-only: `git` and `gh` push, and `gh` could merge.
+  - **Should-fixes:**
+    - "2 calls" holds only for a first answerable question.
+    - The 50% refusal score had a second cause, a phrasing with no marker.
+    - Two tests use two `TestClient`s each.
+    - 3 of the 19 guards had no test until PR #2's review.
+    - 4 MB × 100 isn't the +500 MB measured.
+    - QUOTA_GUARD acts in `retry.py`.
+    - Playwright on the fake app is an instruction.
+    - The sources were listed incompletely, and five answers had no "Show:" line.
+  - **Eight nits.**
+
+  All were fixed, and `docs/INTERVIEW_PREP.md` was rewritten whole.
+- **Reviewer, second pass: OK TO COMMIT.** Its four nits (the test-count sources, a
+  split "Show:" line, one first-person resume line, "where it was measured") are done.
+- **Offline:** ruff All checks passed, pytest 210 passed.
+- **Groq:** zero.
+
+## Phase 9 follow-up shipped (2026-12-03)
+
+- `/ship-feature` (real run): branch `docs/phase9-followups`, 2 commits (`2f9fee9`,
+  `da3b21e`), pushed after your yes. Zero Groq.
+- PR: https://github.com/Tanmay-Singh-24/courselens/pull/3
+- The reviewer said OK TO COMMIT with no blockers or should-fixes and 5 nits (below).
+- You merged with "Create a merge commit" at 17:14:23Z: merge commit `bde6cc9` (parents
+  `b4925b4` and `da3b21e`), so every phase hash in this file is still valid.
+- CI (`test`): the merge came before the PR's run had finished. It then passed at
+  17:15:10Z, and the run on `main` for `bde6cc9` passed at 17:15:30Z. Next time, wait
+  for the green check: a merge before it lands untested code on the live app.
+- Render redeployed the same app: everything in the PR is outside the Docker image.
+  Like every deploy, it reset the disk, which clears visitors' uploads. `/api/health`
+  at 17:16:13Z: `ok`, build `v7.1-web`.
+- The second review's 5 nits, fixed on `docs/final-wrapup`:
+  - Two lines that were still about 140 characters, `README.md` (Docker section) and
+    this file's "Stale pointers" bullet, are now wrapped. The first round's rewrap had
+    only moved the README overflow to the next line.
+  - The Secure cookie sentence in "Phase 9 shipped" now gives the reason: uvicorn
+    trusts proxy headers only from 127.0.0.1.
+  - The redeploy note became the bullet above.
+  - `STUDY_NOTES.md` Phase 9 item 10 now says "a real PDF and an audio file … with
+    only the model calls stubbed". The audio bytes are fake.
+  - The new test's two joined asserts are four separate asserts now, so a failure
+    names figures or audio. Every later test moved down two lines; the two the study
+    notes cite are now 195 and 276.
+- Optional cleanup, three local branches already merged into `main`:
+
+  ```
+  git branch -d chore/claude-code-setup feat/private-uploads docs/phase9-followups
+  ```
+
 ## Phase 9 shipped (2026-12-03)
 
 - `/ship-feature` (real run): branch `feat/private-uploads`, 2 commits, pushed after your
@@ -120,7 +199,9 @@ next phase's commit.
 - Live checks, read-only and zero Groq:
   - `/api/health` sets no cookie.
   - `/api/library` sets `cl_library` as HttpOnly, SameSite=Lax, one year, and Secure.
-    Secure proves the app reads Render's `X-Forwarded-Proto: https` itself.
+    Secure shows the app reads Render's `X-Forwarded-Proto: https` itself
+    (`api/main.py:68`): uvicorn trusts proxy headers only from 127.0.0.1, so it still
+    sees the request as plain http.
   - The library lists the 5 demo sources and nothing else.
   - `/media/concept_cache.json` is now a 404.
 - Optional cleanup: the merged local branch, `git branch -d feat/private-uploads`.
@@ -130,9 +211,9 @@ next phase's commit.
 `/ship-feature`'s reviewer said OK TO COMMIT on PR #2 and left these, done on the local
 branch `docs/phase9-followups`. Zero Groq.
 - **Stale pointers:** 87b35e8 shifted 20 file:line pointers in `docs/STUDY_NOTES.md`
-  (Phases 0, 3, 6 and 7) into `api/main.py`, `graph.py` and `config.py`. Each new number was printed from the code before it was written. The
-  Phase 6 sentence "the same query `graph.retrieve` runs" now says that holds when no
-  browser id is given.
+  (Phases 0, 3, 6 and 7) into `api/main.py`, `graph.py` and `config.py`. Each new
+  number was printed from the code before it was written. The Phase 6 sentence "the
+  same query `graph.retrieve` runs" now says that holds when no browser id is given.
 - **A missing test:** `test_an_uploads_files_land_in_its_own_folder` runs a real PDF (with
   a figure) and an audio file through `dispatch` and the ingestors, with only captioning
   and transcription stubbed. It checks that both files land in the browser's own folder,
