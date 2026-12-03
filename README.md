@@ -173,7 +173,7 @@ message that tells the user what the library *does* cover.
 The deterministic core — transcript chunking, grader parsing/routing, citation
 filtering, eval scoring, concept-graph assembly, and the PDF figure pipeline
 (vision stubbed), plus the HTTP API (routing, the media path guard, error
-messages) — is covered by an **offline pytest suite** (75 tests, no API
+messages) — is covered by an **offline pytest suite** (210 tests, no API
 calls, runs in seconds):
 
 ```bash
@@ -226,8 +226,9 @@ docker run -p 8000:8000 -e GROQ_API_KEY=gsk_your_key \
 
 The image ships the embedding model (no slow first boot) and the demo library. The
 volumes persist uploads across restarts; without them the disk resets to the demo
-library on every restart. A `HEALTHCHECK` polls `/api/health`. YouTube ingestion is
-off by default in containers (datacenter IPs are blocked by YouTube); re-enable from
+library on every restart. A volume created before v7.1 still holds its uploads in the
+shared demo collection, visible to every browser: start fresh volumes when upgrading.
+A `HEALTHCHECK` polls `/api/health`. YouTube ingestion is off by default in containers (datacenter IPs are blocked by YouTube); re-enable from
 a home IP with `-e ENABLE_YOUTUBE=1`. ffmpeg is bundled through `imageio-ffmpeg`.
 
 ## Roadmap

@@ -5,10 +5,12 @@ Offline, and nothing here calls Groq. Importing the app opens the real store and
 loads the embedder, but each test swaps in a throwaway Chroma folder with a tiny
 keyword embedder, so no test reads or writes chroma_store/.
 """
+import io
 import os
 
 import fitz  # PyMuPDF, to build small PDFs to upload
 import pytest
+from PIL import Image
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from langchain_chroma import Chroma
@@ -18,9 +20,11 @@ from langchain_core.embeddings import Embeddings
 import api.main as M
 import backend.concept_map as C
 import backend.graph as G
+import backend.ingest.audio as audiomod
 import backend.ingest.dispatch as D
+import backend.ingest.pdf as pdfmod
 import backend.store as S
-from backend.config import UPLOADS_DIR, upload_folder
+from backend.config import UPLOADS_DIR, resolve_media_path, upload_folder
 from backend.dev_llm import FakeLLM
 
 ALICE, BOB = "a" * 32, "b" * 32    # two well-formed library ids
@@ -46,6 +50,17 @@ def pdf_bytes(text):
     """A one-page PDF holding `text` (no images, so no figure captioning)."""
     doc = fitz.open()
     doc.new_page().insert_text((72, 72), text)
+    return doc.tobytes()
+
+
+def pdf_with_figure():
+    """A one-page PDF with text and one figure big enough to be captioned."""
+    png = io.BytesIO()
+    Image.new("RGB", (600, 400), "white").save(png, format="PNG")
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "tree tree")
+    page.insert_image(fitz.Rect(60, 120, 460, 420), stream=png.getvalue())
     return doc.tobytes()
 
 
@@ -124,6 +139,31 @@ def test_upload_media_goes_to_the_browsers_own_folder(store, monkeypatch, tmp_pa
         D.ingest_file(str(upload), filename, library_id=lib)
     mine = os.path.join(UPLOADS_DIR, upload_folder(ALICE))
     assert folders == [os.path.join(mine, "audio"), os.path.join(mine, "figures"), None]
+
+
+def test_an_uploads_files_land_in_its_own_folder(store, monkeypatch, tmp_path):
+    # The whole chain (dispatch → ingestor → file write), with only the model calls
+    # stubbed. The public folders point at tmp_path too: if any step dropped the
+    # folder, the files would land there, where /media serves them to everyone.
+    monkeypatch.setattr(D, "UPLOADS_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setattr(pdfmod, "FIGURES_DIR", str(tmp_path / "public_figures"))
+    monkeypatch.setattr(audiomod, "AUDIO_DIR", str(tmp_path / "public_audio"))
+    monkeypatch.setattr(pdfmod, "_caption_image", lambda b64: "A tree diagram.")
+    monkeypatch.setattr(audiomod, "transcribe_audio",
+                        lambda path: [{"text": "sort sort", "ts_start": 0, "ts_end": 5}])
+    (tmp_path / "deck.pdf").write_bytes(pdf_with_figure())
+    (tmp_path / "talk.mp3").write_bytes(b"ID3 not really audio")
+    D.ingest_file(str(tmp_path / "deck.pdf"), "deck.pdf", library_id=ALICE)
+    D.ingest_file(str(tmp_path / "talk.mp3"), "talk.mp3", library_id=ALICE)
+
+    mine = (tmp_path / "uploads" / upload_folder(ALICE)).resolve()
+    assert len(os.listdir(mine / "figures")) == 1 and len(os.listdir(mine / "audio")) == 1
+    assert not (tmp_path / "public_figures").exists() and not (tmp_path / "public_audio").exists()
+    stored = [m.get("figure_image_path") or m.get("audio_path") for m in S.get_all(ALICE)["metadatas"]]
+    stored = [path for path in stored if path]          # the text chunks have no file
+    assert len(stored) == 2
+    assert all(os.path.realpath(resolve_media_path(path)).startswith(f"{mine}{os.sep}")
+               for path in stored)                       # the citations point at that folder
 
 
 def test_the_course_map_shows_only_your_own_uploads(store, monkeypatch, tmp_path):

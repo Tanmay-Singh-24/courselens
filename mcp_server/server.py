@@ -1,7 +1,7 @@
 """CourseLens MCP server (Phase 6): lets Claude Code look inside the course library.
 
 Three tools over stdio, none of which can spend Groq quota:
-- library: every source in the store, with its chunk count and types
+- library: every source in the demo library, with its chunk count and types
 - search:  the chunks retrieval returns for a query, nearest first, with distances
 - ask:     the whole question graph, but only under FAKE_LLM=1 (canned replies)
 
@@ -29,7 +29,7 @@ server = MCPServer(
 
 @server.tool()
 def library() -> dict:
-    """List every source in the CourseLens library with its chunk count and types.
+    """List every source in the CourseLens demo library with its chunk count and types.
     Local Chroma read, no Groq."""
     data = vectorstore.get(include=["metadatas"])
     by_name = defaultdict(lambda: {"chunks": 0, "types": set()})
@@ -46,9 +46,9 @@ def library() -> dict:
 
 @server.tool()
 def search(query: str, k: int = TOP_K) -> dict:
-    """The top-k chunks retrieval finds for a query, nearest first: what the grader and
-    the answer step would see. distance is Chroma's (lower = closer). k is capped at 10.
-    Local, no Groq."""
+    """The top-k demo-library chunks for a query, nearest first: what the grader and the
+    answer step see when no browser id is given. distance is Chroma's (lower = closer).
+    k is capped at 10. Local, no Groq."""
     if not query.strip():
         raise ToolError("Give a search query.")
     k = max(1, min(k, MAX_K))
