@@ -18,7 +18,7 @@ next phase's commit.
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
-| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once (two findings, below); committed locally. Next: you type `/ship-feature` | filled in at the Final |
+| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; committed locally. Next: you type `/ship-feature` | filled in at the Final |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
 ## Baseline (Phase 0)
@@ -158,7 +158,7 @@ next phase's commit.
   | Retrieval hit-rate@5 | 100% | 100% |
   | Answer keyword match | 100% | 100% |
   | Groundedness (LLM-judge) | 96% (was 100%) | 100% |
-  | Refusal accuracy (off-corpus) | 100% | 50% (was 100%) |
+  | Refusal accuracy (off-corpus) | 100% | 50% as first scored; 100% after the scorer fix |
 
   Two findings, neither from this phase (retrieval is unchanged):
   - **D2, grader ON, judged not grounded.** The context says "Collisions are commonly
@@ -168,11 +168,17 @@ next phase's commit.
     sorry, but the course materials … don’t contain …"). `_is_refusal`
     (`backend/evals/run_evals.py:106-121`) looks for `don't contain` with a straight
     apostrophe; `openai/gpt-oss-120b` writes a curly one, and OOC4's "isn’t covered in
-    the provided course materials" matches no marker at all. A scorer bug; open
-    question 7.
-
-  `results.md` was rewritten by the run and is **not committed** (the `/eval` rule): your
-  call, open question 7.
+    the provided course materials" matches no marker at all. A scorer bug.
+- **Scorer fix and re-score (your call: "Fix scorer, re-score"):** `_is_refusal` now
+  turns a curly ’ into a straight ' before matching, and "isn't covered" is a marker
+  (`backend/evals/run_evals.py:112, 118-120`, same 449 lines, so earlier pointers into the
+  file still hold). `test_refusal_detection_catches_generator_phrasings` gains this run's
+  OOC1 and OOC4 answers word for word; it fails without the fold. Then `run_evals --full`
+  **with** the cache and a dummy `GROQ_API_KEY`, so a missing answer would have failed
+  instead of spending: exit 0, no errors, `.cache.json` SHA-256 unchanged (every answer
+  and verdict came from this run's cache). **Zero Groq calls.** Result: refusal 100% in
+  both modes; everything else as in the table. `results.md` is that re-scored file,
+  never edited by hand; D2's 96% stays, as measured.
 
 ## Phase 8 shipped (2026-12-03)
 
@@ -649,9 +655,7 @@ All zero Groq. Each live check spawned the `reviewer` subagent.
    `/eval` labels a FAKE_LLM run "wiring check only" and skips the drop comparison.
 6. **Resolved in Phase 9.** **Stale eval cache.** The full run used `--no-cache`, so
    every answer and verdict is fresh. `.cache.json` now holds this run's results.
-7. **Refusal scorer misses curly apostrophes (Phase 9).** Grader-OFF refusal reads 50%
-   because `_is_refusal` doesn't recognise `don’t contain` or "isn’t covered"; all three
-   answers did refuse. Options: (a) fix `_is_refusal` (fold curly apostrophes to
-   straight ones, add "isn't covered") with a test, then re-score this run's answers
-   from `.cache.json` with zero Groq calls and commit that `results.md`; or (b) commit
-   `results.md` as measured, with this note. Never edit `results.md` by hand.
+7. **Resolved in Phase 9, option (a).** **Refusal scorer missed curly apostrophes.**
+   Grader-OFF refusal read 50% because `_is_refusal` didn't recognise `don’t contain`
+   or "isn’t covered", though all three answers refused. Fixed with a test, then
+   re-scored from the run's cache with zero Groq calls (Phase 9 checks).

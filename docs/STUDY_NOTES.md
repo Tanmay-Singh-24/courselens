@@ -348,7 +348,7 @@ for a yes" part of the procedure itself, and Phase 8's `/ship` can call it.
 1. **Which questions** (`backend/evals/run_evals.py:54`): `QUICK_IDS` picks two audio
    questions (A1, D3), slide text (C1), a figure (C4), an obvious refusal (OOC1) and a
    near-miss refusal (OOC4: A* sounds like the graph lecture but isn't in it).
-   `test_quick_ids_exist_and_cover_every_kind` (`tests/test_eval_harness.py:103`)
+   `test_quick_ids_exist_and_cover_every_kind` (`tests/test_eval_harness.py:109`)
    fails if an ID is renamed or a kind goes missing.
 2. **Flags** (`main`, `run_evals.py:402-419`): `--quick` and `--full` sit in an
    argparse mutually exclusive group, so passing both is a usage error. `--quick` with
@@ -409,7 +409,7 @@ FakeLLM's grader always answers "relevant", so off-corpus questions get answered
 instead of refused. That's a property of the fake, not a regression. Flagging it would
 make every fake run exit 1, and a `/ship` dry run would stop for nothing. So fake runs
 call `_compare(..., flag_drops=False)` and print a banner that the numbers mean nothing
-(`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:173`).
+(`test_quick_fake_run_exits_0_and_writes_nothing`, `tests/test_eval_harness.py:179`).
 </details>
 
 ---
