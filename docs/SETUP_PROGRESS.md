@@ -18,7 +18,7 @@ next phase's commit.
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
-| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; committed locally. Next: you type `/ship-feature` | filled in at the Final |
+| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 (CI passed, open); review follow-up on the local branch `docs/phase9-followups`. Next: you merge PR #2 | filled in at the Final |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
 ## Baseline (Phase 0)
@@ -89,11 +89,16 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: ship Phase 9 (you type `/ship-feature`; zero Groq).** It runs the checks again,
-  commits nothing new (the work is committed), asks before it pushes the branch and opens
-  the PR, and reads CI once. You merge with "Create a merge commit"; that deploys v7.1.
-  After the deploy: `/api/health` should say `v7.1-web`. Then the Final (cheat sheet,
-  summary, resume bullets, interview Q&A).
+- **Next: merge PR #2, then ship the follow-up (zero Groq).** PR #2
+  (https://github.com/Tanmay-Singh-24/courselens/pull/2, branch `feat/private-uploads`)
+  holds Phase 9. Merge it with "Create a merge commit"; that deploys v7.1, and
+  `/api/health` should then say `v7.1-web`. The review's follow-up fixes sit on the local
+  branch `docs/phase9-followups` (cut from `feat/private-uploads`); after the merge, type
+  `/ship-feature` on that branch for a second PR. Then the Final (cheat sheet, summary,
+  resume bullets, interview Q&A).
+- **Done: ship Phase 9.** `/ship-feature` ran every check (zero Groq), the reviewer said
+  OK TO COMMIT on `origin/main...HEAD`, and after your yes it pushed `feat/private-uploads`
+  and opened PR #2.
 - **Done: Phase 8 follow-up (you typed both commands; zero Groq).**
   1. **Done (section below).** `/ship-feature dry-run`: expect the three checks;
      `/eval fake`, because the setup commits touch `backend/config.py`, `graph.py`,
@@ -104,6 +109,37 @@ next phase's commit.
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Phase 9 follow-up (2026-12-03): the shipping review's should-fixes
+
+`/ship-feature`'s reviewer said OK TO COMMIT on PR #2 and left these, done on the local
+branch `docs/phase9-followups`. Zero Groq.
+- **Stale pointers:** 87b35e8 shifted 20 file:line pointers in `docs/STUDY_NOTES.md`
+  (Phases 0, 3, 6 and 7) into `api/main.py`, `graph.py` and `config.py`. Each new number was printed from the code before it was written. The
+  Phase 6 sentence "the same query `graph.retrieve` runs" now says that holds when no
+  browser id is given.
+- **A missing test:** `test_an_uploads_files_land_in_its_own_folder` runs a real PDF (with
+  a figure) and an audio file through `dispatch` and the ingestors, with only captioning
+  and transcription stubbed. It checks that both files land in the browser's own folder,
+  none in the public `figures/` or `audio/`, and that the stored citation paths point
+  there. The folder is handed on five times: twice in `dispatch.py` (already guarded by
+  `test_upload_media_goes_to_the_browsers_own_folder`) and three times inside the
+  ingestors (`audio.py:198`, `pdf.py:249`, `pdf.py:194`). Dropping it at any of those
+  three fails the new test (checked), which makes 16 + 3 = 19 guards.
+- **Nits:** why the app sees plain http on Render (uvicorn trusts proxy headers only
+  from `FORWARDED_ALLOW_IPS`, default 127.0.0.1; checked in 0.49.0; it does not "run
+  without `--proxy-headers`"); the MCP server's `library` says "demo library"; the
+  README says 210 tests, not 75, and warns that a Docker volume from before v7.1 keeps
+  its uploads in the shared demo collection.
+- **Checks:**
+  - ruff All checks passed, `py_compile` ok, pytest 210 passed (run again after the
+    review's fixes).
+  - The new test's guard was checked by dropping the folder at each of the three
+    ingestor hand-offs, one at a time: each run failed, and the files were restored.
+  - `reviewer` on the uncommitted diff: OK TO COMMIT, no blockers. Its should-fix (this
+    file's Phase 9 row still said "committed locally") and its nits (name the three
+    hand-offs, count the pointers, rewrap two long lines, say "demo library" in the MCP
+    `search` docstring too) are done.
 
 ## Phase 9 checks (2026-12-03): private uploads per browser
 

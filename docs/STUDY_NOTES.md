@@ -20,18 +20,18 @@ The free Groq tier is the scarcest resource in this project. Every later safegua
 ### 3. How it works, step by step
 
 **One question (`ask`)**
-1. The browser posts to `/api/ask` → `api/main.py:90-112` calls `get_response`.
-2. `get_response` (`backend/graph.py:268-290`) runs the LangGraph graph and adds up
+1. The browser posts to `/api/ask` → `api/main.py:122-144` calls `get_response`.
+2. `get_response` (`backend/graph.py:275-301`) runs the LangGraph graph and adds up
    tokens across every LLM call with `get_usage_metadata_callback`
-   (`graph.py:277-280`).
-3. `rewrite_query` (`graph.py:135-146`) skips the LLM on the first turn: with one
+   (`graph.py:288-291`).
+3. `rewrite_query` (`graph.py:136-147`) skips the LLM on the first turn: with one
    message there is nothing to resolve. Follow-up turns cost one extra call.
-4. `retrieve` (`graph.py:149-169`) is local: fastembed + Chroma, no Groq.
-5. `grade` (`graph.py:172-183`) is one Groq call.
-6. `_route_after_grade` (`graph.py:213-219`): relevant → `generate` (one call);
+4. `retrieve` (`graph.py:156-176`) is local: fastembed + Chroma, no Groq.
+5. `grade` (`graph.py:179-190`) is one Groq call.
+6. `_route_after_grade` (`graph.py:220-226`): relevant → `generate` (one call);
    not relevant → `rewrite_retry` (one call) and back to retrieve, at most
-   `MAX_RETRIEVAL_ATTEMPTS = 2` (`backend/config.py:107`); then `no_answer`
-   (`graph.py:204-210`), which is canned text with no LLM call.
+   `MAX_RETRIEVAL_ATTEMPTS = 2` (`backend/config.py:111`); then `no_answer`
+   (`graph.py:211-217`), which is canned text with no LLM call.
 
 So a first-turn answerable question = **2 calls** (grade + generate). An
 off-corpus question = **3 calls** (grade, retry, grade).
@@ -79,7 +79,7 @@ we ask before any real run.
 **Q1. Why does the first question in a chat skip the rewrite call?**
 <details><summary>Answer</summary>
 
-`rewrite_query` checks `len(history) == 1` (`backend/graph.py:140`). With only one
+`rewrite_query` checks `len(history) == 1` (`backend/graph.py:141`). With only one
 message there is no "it" or "that" to resolve, so the question itself is the search
 query and no LLM call is needed.
 </details>
@@ -90,7 +90,7 @@ generate call?**
 
 Grade says "not relevant" → `rewrite_retry` → grade says "not relevant" again →
 attempts reached `MAX_RETRIEVAL_ATTEMPTS = 2` → `no_answer` returns fixed text
-built from the library list, with no LLM call (`backend/graph.py:204-219`).
+built from the library list, with no LLM call (`backend/graph.py:211-226`).
 </details>
 
 ---
@@ -244,14 +244,14 @@ and when the quota runs out a dev run should say so in one sentence instead of
 backing off for minutes.
 
 ### 3. How it works, step by step
-1. **Flags** (`backend/config.py:115-127`): each is `os.environ.get(NAME, "0") == "1"`,
+1. **Flags** (`backend/config.py:119-131`): each is `os.environ.get(NAME, "0") == "1"`,
    the same pattern as the existing `ENABLE_*` flags. Unset means off, and Render never
    sets them.
-2. **One place picks the model** (`backend/graph.py:41-59`, `make_llm`):
-   - `FAKE_LLM` (line 44): return `FakeLLM()`, no Groq client at all.
-   - `QUOTA_GUARD` (line 48): `ChatGroq(..., max_retries=0)`, because the SDK
+2. **One place picks the model** (`backend/graph.py:42-60`, `make_llm`):
+   - `FAKE_LLM` (line 45): return `FakeLLM()`, no Groq client at all.
+   - `QUOTA_GUARD` (line 49): `ChatGroq(..., max_retries=0)`, because the SDK
      silently retries twice and that would multiply with our retries.
-   - `LLM_CACHE` (line 53): wrap the real model in `CachedLLM`.
+   - `LLM_CACHE` (line 54): wrap the real model in `CachedLLM`.
    - No flags: `ChatGroq(model=TEXT_MODEL, temperature=0)`, the exact line that was
      there before. `backend/dev_llm.py` is imported only inside the `if`s, so the
      live app never loads it.
@@ -572,12 +572,13 @@ answer to "have you built an MCP server?"
    defaults to 5) and the docstring becomes the description Claude reads.
    - `library` (`server.py:30-44`): sources, chunk counts and types. The same loop as
      `api/main.py`'s `library()`, copied so the live app's code isn't touched.
-   - `search` (`server.py:47-60`): `similarity_search_with_score`, the same Chroma
-     query that `graph.retrieve` runs (`graph.py:151`), plus the distance (lower =
-     closer). `k` is clamped to 1-10 (line 54); an empty query is refused (line 53).
+   - `search` (`server.py:47-60`): `similarity_search_with_score` on the demo, the
+     query `graph.retrieve` runs when no browser id is given (`graph.py:158`, via
+     `store.similarity_search`), plus the distance (lower = closer). `k` is clamped
+     to 1-10 (line 54); an empty query is refused (line 53).
    - `ask` (`server.py:63-81`): line 68 refuses unless `FAKE_LLM` is set. That's the
-     same value, read once at import (`config.py:119`), that `make_llm` used to pick
-     `FakeLLM` (`graph.py:44`), so if the check passes, the model is fake. Each call
+     same value, read once at import (`config.py:123`), that `make_llm` used to pick
+     `FakeLLM` (`graph.py:45`), so if the check passes, the model is fake. Each call
      gets a fresh thread (line 74).
 4. **`ToolError` vs a crash.** Raising `ToolError` is an expected failure: Claude gets
    `is_error: true` and my message. Any other exception counts as a crash: Claude sees
@@ -717,7 +718,7 @@ spends Groq: GitHub is a different API, and Playwright points at the fake-mode a
 6. **A fake-mode app to test against** (`.claude/launch.json`). `courselens-fake` runs
    `env FAKE_LLM=1 GROQ_API_KEY=dummy_fake_llm_only venv/bin/uvicorn api.main:app
    --port 8000`. `load_dotenv` doesn't override variables that are already set
-   (`backend/config.py:34`), so the dummy key wins over `.env`, and `FAKE_LLM` makes
+   (`backend/config.py:37`), so the dummy key wins over `.env`, and `FAKE_LLM` makes
    every model call fake. Typing a question through Playwright gave a `[FAKE_LLM]`
    answer with "0 tokens" in the trace. `test_servers_that_run_the_app_are_fake_only`
    (line 85) fails if either argument is removed, or if `courselens` loses its
@@ -909,8 +910,8 @@ every deploy, and it was never in git.)
    `uuid4().hex` produces), the server makes a new `uuid.uuid4().hex` (line 65): 122
    random bits, so it can't be guessed. `set_cookie` (line 69) marks it `HttpOnly` (page
    scripts can't read it), `SameSite=Lax`, a one-year `Max-Age`, and `Secure` when the
-   browser used https. Render ends HTTPS at its proxy and uvicorn runs without
-   `--proxy-headers`, so the app sees plain http; line 68 reads the proxy's
+   browser used https. Render ends HTTPS at its proxy, and uvicorn trusts proxy headers
+   only from 127.0.0.1 by default, so the app sees plain http; line 68 reads the proxy's
    `X-Forwarded-Proto` header instead. Every endpoint that reads or writes the library
    takes the id with `Depends(library_id)` (lines 108, 123, 149, 168, 204, 225).
    `/api/health` doesn't, so Render's health check gets no cookie.
@@ -960,13 +961,14 @@ every deploy, and it was never in git.)
    difference in 1.5.9 (+517 MB). One filtered collection stayed flat (+139 MB at 100,
    nearly all of it the first load). The cost is that isolation now depends on a
    filter, which is why every read is forced through `_readable`.
-10. **Tests** (`tests/test_private_library.py`, 20 tests). A throwaway Chroma folder and
-    a 4-number keyword embedder make distances predictable, so the search test (line 76)
+10. **Tests** (`tests/test_private_library.py`, 21 tests). A throwaway Chroma folder and
+    a 4-number keyword embedder make distances predictable, so the search test (line 91)
     can put Alice's chunk nearest to Bob's query and check that Bob still doesn't get
-    it. Two `TestClient`s are two browsers with separate cookie jars (line 153). The
-    `..` case calls `M.media` directly (line 234), because an HTTP client tidies `../`
-    away before sending. We broke each guard on purpose (16 of them, one at a time), and
-    a test failed every time.
+    it. Two `TestClient`s are two browsers with separate cookie jars (line 193). The
+    `..` case calls `M.media` directly (line 274), because an HTTP client tidies `../`
+    away before sending. One test (line 144) runs a real PDF and audio upload through
+    dispatch and the ingestors and checks where the files land. We broke each guard on
+    purpose (19 of them, one at a time), and a test failed every time.
 
 ### 4. Interview answer (one sentence)
 "Visitors could see each other's uploads because the app had one shared vector
@@ -1001,8 +1003,9 @@ fails if `upload_folder` returns the id.
 flag, and what breaks if it always set `Secure=True`?**
 <details><summary>Answer</summary>
 
-Render terminates HTTPS at its proxy and forwards plain http, and uvicorn runs without
-`--proxy-headers`, so `request.url.scheme` is always `http` on Render; the proxy's
+Render terminates HTTPS at its proxy and forwards plain http. Uvicorn only trusts proxy
+headers from `FORWARDED_ALLOW_IPS`, which defaults to 127.0.0.1 (checked in uvicorn
+0.49.0), so `request.url.scheme` is always `http` on Render; the proxy's
 header says what the browser used. If `Secure` were always on, a browser on plain http
 (the test client, or a local run on another hostname) would never send the cookie back,
 get a new id on every request, and lose its uploads immediately.
