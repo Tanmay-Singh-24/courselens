@@ -97,7 +97,7 @@ which Claude follows, backed by the permission prompt.
 | The reviewer edits what it reviews | No Edit or Write tools; `scripts/reviewer_guard.py` blocks every Bash command but one read-only git command | Lock |
 | Claude writes to GitHub through MCP | Fine-grained read-only token, and `X-MCP-Readonly: true` hides write tools | Lock |
 | Playwright runs code in Node on your Mac | Deny rule on `browser_run_code_unsafe` (page JavaScript through `browser_evaluate` is still allowed) | Lock |
-| A key gets pushed | `scripts/find_keys.sh` (tree, staged files and unpushed commits; tested in `tests/test_find_keys.py`) runs in `/ship-feature` steps 5 and 6; the reviewer checks too | Scan, run by instruction |
+| A key gets pushed | `scripts/find_keys.sh` (tree, staged files, unpushed commits and their messages; tested in `tests/test_find_keys.py`) runs in `/ship-feature` steps 5 and 6; the reviewer checks too | Scan, run by instruction |
 | Claude starts `/ship-feature` by itself | `disable-model-invocation: true` (the Skill tool refuses it) | Lock |
 | A push or PR without your OK | `/ship-feature` asks in chat. Push and `gh` aren't in its `allowed-tools`, so in the default permission mode, and unless your own settings allow them, the permission prompt still applies | Instruction + prompt |
 | Claude merges (deploys) | `/ship-feature`'s Never list and this page. `gh` is logged in with a token that could merge, so this is not a lock. A deny rule for `gh pr merge` would be a speed bump (`gh api` can merge too); a narrower token for `gh` would be a lock | Instruction |

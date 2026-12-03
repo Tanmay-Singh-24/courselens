@@ -21,28 +21,29 @@ The free Groq tier is the scarcest resource in this project. Every later safegua
 
 **One question (`ask`)**
 1. The browser posts to `/api/ask` → `api/main.py:90-112` calls `get_response`.
-2. `get_response` (`backend/graph.py:247-269`) runs the LangGraph graph and adds up
+2. `get_response` (`backend/graph.py:268-290`) runs the LangGraph graph and adds up
    tokens across every LLM call with `get_usage_metadata_callback`
-   (`graph.py:256-259`).
-3. `rewrite_query` (`graph.py:114-125`) skips the LLM on the first turn: with one
+   (`graph.py:277-280`).
+3. `rewrite_query` (`graph.py:135-146`) skips the LLM on the first turn: with one
    message there is nothing to resolve. Follow-up turns cost one extra call.
-4. `retrieve` (`graph.py:128-148`) is local: fastembed + Chroma, no Groq.
-5. `grade` (`graph.py:151-162`) is one Groq call.
-6. `_route_after_grade` (`graph.py:192-198`): relevant → `generate` (one call);
+4. `retrieve` (`graph.py:149-169`) is local: fastembed + Chroma, no Groq.
+5. `grade` (`graph.py:172-183`) is one Groq call.
+6. `_route_after_grade` (`graph.py:213-219`): relevant → `generate` (one call);
    not relevant → `rewrite_retry` (one call) and back to retrieve, at most
    `MAX_RETRIEVAL_ATTEMPTS = 2` (`backend/config.py:107`); then `no_answer`
-   (`graph.py:183-189`), which is canned text with no LLM call.
+   (`graph.py:204-210`), which is canned text with no LLM call.
 
 So a first-turn answerable question = **2 calls** (grade + generate). An
 off-corpus question = **3 calls** (grade, retry, grade).
 
 **One full eval run** (`python -m backend.evals.run_evals`)
-1. `main()` defaults to `--grader both` (`backend/evals/run_evals.py:308, 319`),
+1. `main()` defaults to `--grader both` (`backend/evals/run_evals.py:400, 408`),
    so all 29 gold questions run twice: grader on, then grader off.
-2. Per question, `run()` (`run_evals.py:233-286`) calls `get_response` (line 250).
-   Refusal cases stop there (lines 256-260).
-3. The retrieval hit check is local (`run_evals.py:263-264`). The groundedness
-   judge is one more Groq call per corpus question (`run_evals.py:221-230`).
+2. Per question, `run()` (`run_evals.py:311-356`) calls `get_response` through
+   `_answer` (line 327; the call itself is at line 307). Refusal cases stop there
+   (lines 330-334).
+3. The retrieval hit check is local (`run_evals.py:337-338`). The groundedness
+   judge is one more Groq call per corpus question (`run_evals.py:293-302`).
 
 | | per corpus question (23) | per refusal question (6) | total calls |
 |---|---|---|---|
@@ -71,14 +72,14 @@ item, while one question costs 2 calls and about 2k tokens."
 The estimate could be off: chars ÷ 4 is approximate, and reasoning output varies.
 Groq also caps tokens per minute (8K listed for this model), and the harness
 doesn't pace itself, so a run can hit 429s. Handling: the harness already stops a
-pass cleanly on `RateLimitError` and keeps progress (`run_evals.py:279-285`), and
+pass cleanly on `RateLimitError` and keeps progress (`run_evals.py:349-355`), and
 we ask before any real run.
 
 ### 6. Self-check
 **Q1. Why does the first question in a chat skip the rewrite call?**
 <details><summary>Answer</summary>
 
-`rewrite_query` checks `len(history) == 1` (`backend/graph.py:119`). With only one
+`rewrite_query` checks `len(history) == 1` (`backend/graph.py:140`). With only one
 message there is no "it" or "that" to resolve, so the question itself is the search
 query and no LLM call is needed.
 </details>
@@ -89,7 +90,7 @@ generate call?**
 
 Grade says "not relevant" → `rewrite_retry` → grade says "not relevant" again →
 attempts reached `MAX_RETRIEVAL_ATTEMPTS = 2` → `no_answer` returns fixed text
-built from the library list, with no LLM call (`backend/graph.py:183-198`).
+built from the library list, with no LLM call (`backend/graph.py:204-219`).
 </details>
 
 ---
@@ -255,7 +256,7 @@ backing off for minutes.
      there before. `backend/dev_llm.py` is imported only inside the `if`s, so the
      live app never loads it.
    Every LLM step uses `graph.llm`: rewrite, grade, retry, generate, the eval judge
-   (`run_evals.py:226`) and Course Map concepts (`concept_map.py:31-33`). So this one
+   (`run_evals.py:298`) and Course Map concepts (`concept_map.py:31-33`). So this one
    choice covers all of them.
 3. **FakeLLM** (`backend/dev_llm.py:18-43`): `invoke()` looks at the system prompt
    to see which step is calling, and replies in the format that step parses: grader
@@ -276,7 +277,7 @@ backing off for minutes.
 5. **QUOTA_GUARD** (`backend/retry.py:55-59`): inside `call_with_retry`, a
    `RateLimitError` on attempt index 2 (the third try) is re-raised as a new
    `RateLimitError` with the message "Groq quota hit, try again later". It keeps the
-   same type, so the eval harness's graceful stop (`run_evals.py:279`) and
+   same type, so the eval harness's graceful stop (`run_evals.py:349`) and
    `errors.friendly_message` still recognise it. Other errors keep the normal 5
    attempts. Whisper's SDK retries are also turned off in guard mode
    (`ingest/audio.py:46`).
@@ -322,7 +323,7 @@ class?**
 <details><summary>Answer</summary>
 
 Existing code already handles `RateLimitError`: the eval harness stops a pass
-gracefully and keeps partial results (`run_evals.py:279`), and `friendly_message`
+gracefully and keeps partial results (`run_evals.py:349`), and `friendly_message`
 turns it into a user sentence. A new class would slip past those handlers and crash
 the harness. Same type, clearer message.
 </details>
@@ -824,11 +825,12 @@ PR because in this repo a merge into `main` is the deploy.
 6. **Keys** (section 5, line 57; `scripts/find_keys.sh`). One pattern (line 11): GitHub,
    Groq and `sk-` keys, each with 20+ key characters, so a regex that only mentions a
    prefix doesn't match, and `sk-` must start a word, so `ask-the-reviewer-…` doesn't
-   either. Three scans: `git grep --untracked -lIE` for the working tree with new files
-   (line 23), `git diff --cached --name-only -G` for staged copies (line 32), and `git log
-   origin/main..HEAD --name-only -G` for unpushed commits (line 37). The last one matters
-   because a key added in one commit and deleted in the next is still published by the
-   push. All three print names or hashes, never the line. The script fails closed: no
+   either. Four scans: `git grep --untracked -lIE` for the working tree with new files
+   (line 23), `git diff --cached --name-only -G` for staged copies (line 32), `git log
+   origin/main..HEAD --name-only -G` for unpushed commits (line 37), and `git log -E
+   --grep` for their messages (line 42). The history scan matters because a key added in
+   one commit and deleted in the next is still published by the push. All four print
+   names or hashes, never the line. The script fails closed: no
    `origin/main` (line 14) or a git error gives exit 2, never a quiet "nothing found".
    `tests/test_find_keys.py` runs the real script in throwaway repos, with fake keys built
    at run time so the test file itself holds none. **The dry run ends here** (line 66).

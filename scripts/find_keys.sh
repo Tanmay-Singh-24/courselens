@@ -10,7 +10,7 @@
 # start a word, so kebab-case text like ask-the-reviewer-... doesn't match either.
 PATTERN='gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gsk_[A-Za-z0-9]{20,}|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}'
 
-# Without origin/main, check 3 would quietly check nothing, so refuse instead.
+# Without origin/main, checks 3 and 4 would quietly check nothing, so refuse instead.
 if ! git rev-parse --verify --quiet origin/main >/dev/null; then
     echo "find_keys: no origin/main here; run git fetch origin first" >&2
     exit 2
@@ -36,5 +36,10 @@ staged=$(git diff --cached --name-only -G"$PATTERN") || exit 2
 #    the push would still publish it.
 history=$(git log origin/main..HEAD --format=%h --name-only -G"$PATTERN") || exit 2
 [ -n "$history" ] && echo "$history" && found=1
+
+# 4. The messages of those same commits: a key pasted into a commit message ships too.
+#    -E makes --grep use the same extended regex; --format=%h prints only the hash.
+messages=$(git log origin/main..HEAD -E --grep="$PATTERN" --format=%h) || exit 2
+[ -n "$messages" ] && echo "$messages" && found=1
 
 exit $found

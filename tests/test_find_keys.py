@@ -85,6 +85,17 @@ def test_a_key_removed_by_a_later_commit_is_still_found(repo):
     assert BODY not in result.stdout
 
 
+@pytest.mark.parametrize("message", ["deploy key gsk_", "sk-"])
+def test_a_key_in_a_commit_message_is_found_by_hash(repo, message):
+    # The second case has the key at the very start of the message.
+    git(repo, "commit", "-q", "--allow-empty", "-m", f"{message}{BODY}")
+    result = scan(repo)
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo, env=GIT_ENV,
+                          capture_output=True, text=True).stdout.strip()
+    assert (result.returncode, result.stdout.strip()) == (1, head)  # its hash, nothing else
+    assert BODY not in result.stdout + result.stderr
+
+
 def test_a_broken_git_makes_it_refuse_instead_of_passing(repo):
     # A corrupt index makes git itself fail; "nothing found" would be a lie.
     (repo / ".git" / "index").write_bytes(b"not an index")

@@ -57,8 +57,8 @@ Ask the `reviewer` subagent to review the uncommitted changes and the range
 ## 5. Keys (free)
 
 `sh scripts/find_keys.sh` scans the working tree (new files included), the staged
-files and every commit not on `origin/main`. It prints file names and commit hashes,
-never the matching line.
+files, and the changes and messages of every commit not on `origin/main`. It prints
+file names and commit hashes, never the matching line.
 - Exit 0: go on.
 - Exit 1: stop and name what it printed. Never open, print or copy the matching line.
 - Exit 2: it couldn't check (no `origin/main`). Stop.

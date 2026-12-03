@@ -114,8 +114,8 @@ MAX_HISTORY_MESSAGES = 10
 
 # ── DEV-ONLY GROQ SAFEGUARDS ───────────────────────────────────────────────
 # All off by default. The live app never sets them, so it behaves exactly as before.
-# FAKE_LLM=1: canned replies instead of Groq (backend/dev_llm.py); ingestion is
-# blocked, because it can only use real Whisper/vision. Zero Groq calls.
+# FAKE_LLM=1: canned replies instead of Groq (backend/dev_llm.py); Whisper and figure
+# captions are blocked (no fake for them), a PDF's text still ingests. Zero Groq calls.
 FAKE_LLM = os.environ.get("FAKE_LLM", "0") == "1"
 # LLM_CACHE=1: answer a request seen before (same model, params and messages) from
 # .llm_cache/ instead of calling Groq again.

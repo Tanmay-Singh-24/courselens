@@ -310,9 +310,9 @@ def _answer(g, question, key):
 
 def run(grader_on, cache, use_cache=True, only_ids=None):
     """Evaluate one mode. Returns (summary, interrupted). A Groq rate limit stops
-    the pass gracefully with partial results rather than crashing — cached progress
-    is saved, so a later re-run resumes cheaply. cache=None: no caching at all.
-    only_ids: run just these gold questions (--quick)."""
+    the pass gracefully with partial results rather than crashing. With a cache,
+    progress is saved, so a later re-run resumes cheaply. cache=None (--quick, or any
+    FAKE_LLM run): no caching at all. only_ids: just these gold questions (--quick)."""
     mode = "on" if grader_on else "off"
     g = G.build_graph(grader_on)
     rows = []
@@ -348,7 +348,7 @@ def run(grader_on, cache, use_cache=True, only_ids=None):
                          "hit": hit, "kw": kw, "grounded": grounded})
         except groq.RateLimitError as e:
             print("\n  ⚠️  Groq rate limit reached — stopping this pass with partial "
-                  "results.\n      Progress is cached; re-run to resume when it resets.",
+                  "results.\n      Re-run when it resets (a full run resumes from its cache).",
                   flush=True)
             print(f"      {str(e)[:110]}", flush=True)
             interrupted = True

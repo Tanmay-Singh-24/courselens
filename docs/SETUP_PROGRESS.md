@@ -17,7 +17,7 @@ next phase's commit.
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
-| 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | built; offline checks passed; the Skill-tool lock holds live; reviewer OK TO COMMIT after one FIX FIRST. Follow-up: you run the dry run, then the real push | filled in at the follow-up |
+| 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | built; offline checks passed; the Skill-tool lock holds live; reviewer OK TO COMMIT after one FIX FIRST; dry run passed, its findings fixed. Next: the real push | filled in at the follow-up |
 | 9 | Ship one real feature end to end | not started | |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
@@ -82,15 +82,59 @@ next phase's commit.
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
 - **Next: Phase 8 follow-up (you type both commands; zero Groq).**
-  1. `/ship-feature dry-run`: expect the three checks; `/eval fake`, because the setup
-     commits touch `backend/config.py`, `graph.py`, `retry.py`, `dev_llm.py`,
-     `ingest/` and `evals/run_evals.py`; no UI check (nothing in `web/` or `api/`); the
-     reviewer on `origin/main...HEAD`; `find_keys.sh` exit 0; and a proposed branch name.
-     No branch, commit, push or PR.
+  1. **Done (section below).** `/ship-feature dry-run`: expect the three checks;
+     `/eval fake`, because the setup commits touch `backend/config.py`, `graph.py`,
+     `retry.py`, `dev_llm.py`, `ingest/` and `evals/run_evals.py`; no UI check (nothing
+     in `web/` or `api/`); the reviewer on `origin/main...HEAD`; `find_keys.sh` exit 0;
+     and a proposed branch name. No branch, commit, push or PR.
   2. `/ship-feature`: it creates the branch, resets local `main` to `origin/main`, asks
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Phase 8 follow-up: dry run (2026-12-03)
+
+All zero Groq. You typed `/ship-feature dry-run`; Claude ran it as written.
+
+- **What ships:** on `main`, 13 commits ahead of `origin/main` (Phases 0–8), 35 files.
+  Left out: the two `chroma_store/` binaries from local test runs. Nothing else was
+  uncommitted.
+- **Offline:** ruff → All checks passed; `py_compile` → ok; `pytest -q` → 187 passed.
+- **`/eval fake`** (the commits touch `backend/config.py`, `graph.py`, `retry.py`,
+  `dev_llm.py`, `ingest/` and `evals/`): **exit 0** under the "wiring check only"
+  banner. Retrieval hit-rate 100%; keyword match 50% and refusal 0% come from the canned
+  answers (open question 5). `results.md` and `.cache.json` SHA-256 unchanged,
+  `.llm_cache/` absent. UI check skipped: nothing in `web/` or `api/`.
+- **Reviewer on `origin/main...HEAD`: OK TO COMMIT**, no blockers. With no flag set,
+  every `backend/` path behaves as before; the image still gets `backend/`, `api/`,
+  `web/` and the demo library; no commit touches `chroma_store/`, `.env`, the eval
+  files, `requirements.txt`, `Dockerfile` or `render.yaml`, and no message has a
+  Co-Authored-By line.
+- **Key scan:** `find_keys.sh` → exit 0.
+- **Would use:** branch `chore/claude-code-setup`; no new commit (nothing uncommitted);
+  PR title "Claude Code setup: phases 0–8 (hooks, Groq safeguards, evals, reviewer, MCP,
+  /ship-feature)".
+- **Fixed before the real run (your call: "Fix them first"):**
+  - Should-fix: Phase 0's `graph.py` and `run_evals.py` pointers, and Phase 3's
+    `run_evals.py` ones, still pointed at the code before Phases 3 and 4 moved it
+    (`graph.py` +21 lines). All updated, and each new target line was printed to check
+    it. `api/main.py:90-112`, `config.py:107` and `ci.yml:33-40` were still right.
+  - Nit: `backend/config.py:117-118` said `FAKE_LLM` blocks "ingestion"; it blocks
+    Whisper and figure captions only. Comment-only, same line count.
+  - Nit: under `--quick` the rate-limit message said "Progress is cached"; now it says a
+    full run resumes from its cache. The `run()` docstring too. Same line count, so
+    Phase 4's pointers into `run_evals.py` didn't move.
+  - Nit: `find_keys.sh` didn't scan commit messages, though the skill said "every
+    commit". Added check 4 (`git log -E --grep`, hashes only) and 2 tests (one with the
+    key at the start of the message). Deleting the new line failed both; restored, same
+    SHA-256.
+- **Checks after the fixes:** ruff → All checks passed; `py_compile` → ok; `pytest -q` →
+  **189 passed** (187 + 2); `find_keys.sh` with check 4 → exit 0 on this repo.
+- **Reviewer on the fixes: OK TO COMMIT**, no blockers. Taken: "Three scans" → "Four" in
+  the Phase 8 notes, this bullet, "checks 3 and 4" in the script's comment, "or any
+  FAKE_LLM run" in the `run()` docstring (`main()` passes `cache=None` then too), `run()`
+  ends at line 356, the message test compares its output with the commit's own hash, and
+  a wrap fix in the Next list.
 
 ## Phase 8 checks (2026-12-03)
 

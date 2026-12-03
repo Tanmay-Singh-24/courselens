@@ -15,14 +15,14 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `backend/concept_map.py`: Course Map concepts
 - `backend/evals/`: eval harness `run_evals.py`, gold set `gold.jsonl`, last results `results.md`
 - `.claude/`: `settings.json` (hook wiring, and a deny rule for Playwright's `browser_run_code_unsafe`), skills in `skills/` (`/eval`, `/ship-feature`), the read-only `reviewer` subagent in `agents/`, `launch.json` (`courselens-fake`: the web app on port 8000 with `FAKE_LLM=1` and a dummy Groq key)
-- `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`), `github_mcp_headers.sh` (the `github` server's `headersHelper`) and `find_keys.sh` (`/ship-feature`'s key scan: tree, staged files and unpushed commits; prints names, never the line)
+- `scripts/`: hook scripts (`after_edit.sh`, the reviewer's Bash guard `reviewer_guard.py`), `github_mcp_headers.sh` (the `github` server's `headersHelper`) and `find_keys.sh` (`/ship-feature`'s key scan: tree, staged files, unpushed commits and their messages; prints names and hashes, never the line)
 - `.mcp.json`: three project MCP servers, all dev-only:
   - `courselens` (`mcp_server/server.py`, stdio, started with `FAKE_LLM=1`). Tools: `library`, `search` (local retrieval with distances) and `ask` (refuses unless `FAKE_LLM=1`). Its command uses relative paths, so start sessions in this folder
   - `github`: GitHub's hosted server, read-only (`X-MCP-Readonly`), toolsets context, repos, issues, pull_requests, actions. The token comes from the macOS Keychain (item `courselens-github-mcp`): on each connect Claude Code runs `scripts/github_mcp_headers.sh` as the `headersHelper`, only once this folder is trusted. Not from an environment variable: the desktop app passed `PATH` from your shell but not other `~/.zshrc` exports such as `ZSH`, so an exported token wouldn't arrive
   - `playwright`: `@playwright/mcp@0.0.86` via npx, headless, isolated profile, uses the installed Chrome. Output goes to `.playwright-mcp/` (gitignored)
 - `tests/test_mcp_config.py`: guards `.mcp.json` (no token in it or the helper, GitHub's token only from the Keychain helper, GitHub read-only, Playwright pinned), the helper's output and its failure without a Keychain item (with a stand-in `security`, never the real Keychain), the deny rule, and `FAKE_LLM` on `courselens` and `courselens-fake`
 - `tests/test_ship_skill.py`: guards `/ship-feature`'s frontmatter (only the user can start it, its name isn't one the bundled skills reserve, only the three Checks commands below are pre-approved, word for word)
-- `tests/test_find_keys.py`: runs `scripts/find_keys.sh` in throwaway git repos (a key in a new file, a staged copy, or a commit that a later commit undid is found and never printed; no `origin/main` → exit 2)
+- `tests/test_find_keys.py`: runs `scripts/find_keys.sh` in throwaway git repos (a key in a new file, a staged copy, a commit that a later commit undid, or a commit message is found and never printed; no `origin/main` → exit 2)
 - `requirements-dev.txt`: dev-only packages (the `mcp` SDK). CI installs it; the Docker image doesn't
 - `api/main.py`: FastAPI JSON API; also serves `web/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
