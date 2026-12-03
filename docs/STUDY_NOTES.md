@@ -1013,3 +1013,85 @@ get a new id on every request, and lose its uploads immediately.
 `test_a_new_browser_gets_a_random_httponly_cookie_once` checks the plain-http case, and
 `test_the_cookie_is_secure_behind_an_https_proxy` checks the Render case.
 </details>
+
+## Final — Cheat sheet and interview prep
+
+### 1. What it is
+Two short documents built from everything above:
+- **`docs/CHEAT_SHEET.md`:** one page to glance at. It covers the app in four lines,
+  every command with its Groq cost, each phase's piece in one line, the numbers to
+  remember, locks versus instructions, and the Never list.
+- **`docs/INTERVIEW_PREP.md`:** a summary of the app and the setup, resume bullets (a
+  long and a short set), and 14 interview questions. Each answer is drawn from this
+  repo and ends with a "Show:" line naming the files to open.
+
+### 2. Why we added it
+These notes run to about 1,000 lines, grouped by phase, while interviews ask by topic:
+"how do you evaluate it?", "tell me about a bug". The two new docs regroup the same
+facts by the question you'll hear, at a length you can reread in ten minutes. They add
+no new facts; they point back here for the why.
+
+### 3. How it works, step by step
+1. **Sources:** every number is copied from where it was recorded, and an estimate is
+   called one. The sources:
+   - **Eval:** the numbers come from `backend/evals/results.md`, and the gold-set
+     breakdown from the README.
+   - **`docs/SETUP_PROGRESS.md`:** the Phase 0 costs come from "Baseline", the memory
+     numbers from "Decisions", and the 19 guards from "Phase 9 follow-up".
+   - **Tests:** the count is today's `pytest -q` (210).
+
+   The full eval's 139 calls is Phase 0's estimate: the harness prints no total. The
+   first draft called it measured, and the review caught that.
+2. **Pointers by name, not line:** the answers name functions (`_readable`, `make_llm`,
+   `_is_refusal`, `grade`), not line numbers. Phase 9's 87b35e8 shifted 20 line pointers
+   in these notes, and a resume prep doc shouldn't rot the same way. Each name was
+   grepped in the code before it was written.
+3. **The cheat sheet** (`docs/CHEAT_SHEET.md:20-34`) puts each command next to its Groq
+   calls, so "is this free?" is answered where you look up the command. Its phase table
+   (`docs/CHEAT_SHEET.md:36-49`) is one line per phase.
+4. **Honesty rules carried over:** the grader is the only agentic part, and ingest
+   routing is said to be plain code (`docs/INTERVIEW_PREP.md:97-105`). Both metric
+   artifacts are told as findings (`docs/INTERVIEW_PREP.md:118-131`). "Never merge" is
+   called an instruction, not a lock, and only the GitHub MCP server is called
+   read-only, since `gh` pushes and could merge (`docs/INTERVIEW_PREP.md:191-203`). The
+   weak spots get their own answer (`docs/INTERVIEW_PREP.md:251-265`).
+5. **Resume bullets** (`docs/INTERVIEW_PREP.md:41-83`): each has a number you can
+   explain and a story behind it in the Q&A, so a follow-up question leads somewhere.
+
+### 4. Interview answer (one sentence)
+"I kept a phase-by-phase study log while building the setup, then condensed it into a
+one-page cheat sheet and a Q&A doc where every number traces back to a measured result,
+or a marked estimate, in the repo, so I can defend each claim on my resume with a file
+to open."
+
+### 5. What could go wrong
+The numbers go stale. A new full eval rewrites `results.md`, a new test changes the
+count, a new phase changes the table, and the cheat sheet would still say 96% and 210.
+A stale number on a resume is worse than a missing one, because an interviewer can
+check it against the repo. Handling: each number's source is listed, so
+updating means re-reading one file. When `results.md` or the test count changes, update
+both docs in the same PR.
+
+### 6. Self-check
+**Q1. Why do the interview answers name functions instead of giving file:line
+pointers like the rest of these notes?**
+<details><summary>Answer</summary>
+
+Line numbers move whenever code above them changes: Phase 9's first commit shifted 20
+pointers in these notes, and fixing them took a follow-up PR. A function name survives
+edits around it and still leads straight to the code with a search. These notes keep
+line pointers because they explain code line by line; the prep docs only need to tell
+you which file to open.
+</details>
+
+**Q2. An interviewer says "your eval shows 100%, so it's perfect?" What do you
+answer, using this repo?**
+<details><summary>Answer</summary>
+
+No. The gold set is 23 corpus questions and 6 off-corpus ones over a small, clean demo
+library, so 100% means "no regressions on these questions", a floor rather than a
+benchmark (README, "Current numbers"). Groundedness with the grader on is 96%, and the
+one miss (D2) is real: the answer explained chaining beyond what the lecture says. Two
+earlier results were scorer artifacts: the README's ablation section tells the first
+(a 0%→100% claim), and the Phase 9 full eval found the second (a 50% refusal score).
+</details>

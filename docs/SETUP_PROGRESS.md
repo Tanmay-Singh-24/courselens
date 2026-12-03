@@ -19,7 +19,7 @@ next phase's commit.
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
 | 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
 | 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once, then re-scored from its cache (zero Groq) after a scorer fix; shipped through `/ship-feature` as PR #2 and its review follow-up as PR #3 (CI passed on both), both merged with merge commits, Render deploy live (`v7.1-web`) | `87b35e8`, follow-up `137737b`, merged as `b4925b4`; review follow-up `2f9fee9` and `da3b21e`, merged as `bde6cc9` |
-| — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
+| — | Final: cheat sheet, summary, resume bullets, interview Q&A | done; `docs/CHEAT_SHEET.md` and `docs/INTERVIEW_PREP.md`, every number traced to its source (measured, or marked as an estimate); committed locally on `docs/final-wrapup`. Next: you type `/ship-feature` | on `docs/final-wrapup` |
 
 ## Baseline (Phase 0)
 
@@ -89,10 +89,10 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: the Final (zero Groq).** Cheat sheet, summary, resume bullets and interview
-  Q&A, on the local branch `docs/final-wrapup` (cut from `main` at `bde6cc9`). That
-  branch already holds the second review's five nits and the PR #3 record; it ships
-  with `/ship-feature` once the Final is written.
+- **Next: ship the Final (zero Groq).** Type `/ship-feature` on `docs/final-wrapup`
+  (cut from `main` at `bde6cc9`). It holds the PR #3 record, the second review's five
+  nits and the Final. Merge with "Create a merge commit". That completes the setup build.
+- **Done: the Final (section below).**
 - **Done: PR #3 merged and deployed (section below).**
 - **Done: PR #2 merged and deployed (section below).**
 - **Done: ship Phase 9.** `/ship-feature` ran every check (zero Groq), the reviewer said
@@ -108,6 +108,53 @@ next phase's commit.
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Final (2026-12-03): cheat sheet and interview prep
+
+- **What:**
+  - `docs/CHEAT_SHEET.md`, one page: the app in four lines, commands with their Groq
+    cost, one line per phase, the numbers to remember, locks versus instructions, and
+    the Never list.
+  - `docs/INTERVIEW_PREP.md`: a summary, resume bullets (long and short), and 14
+    interview questions, each answer ending with the files to open.
+  - A "Final" section in `docs/STUDY_NOTES.md`, and a layout line in `CLAUDE.md`.
+- **Sources:**
+  - Eval numbers from `backend/evals/results.md`, and the gold-set breakdown from the
+    README.
+  - In this file: costs from "Baseline", memory from "Decisions", and the 19 guards from
+    "Phase 9 follow-up".
+  - The test counts from `pytest -q` and `tests/test_private_library.py`.
+
+  Nothing new was measured, and no number was rounded up. The full eval's 139 calls
+  is Phase 0's estimate, and the docs say so.
+- **Checks on the docs themselves:**
+  - Every function the answers name was grepped in the code: `grade`,
+    `_route_after_grade`, `make_llm`, `_is_refusal`, `_readable`, `library_id`, `media`
+    and `search`, plus `MAX_RETRIEVAL_ATTEMPTS` and `BUILD`.
+  - Every file path they name exists.
+  - The study notes' new line ranges were printed and match.
+- **Reviewer, first pass: FIX FIRST.** It fact-checked every claim against the code and
+  these records.
+  - **Two blockers:**
+    - The full eval's 139 calls was called "measured", but it is Phase 0's estimate.
+    - "GitHub access is read-only" was listed as a lock, though only the MCP server is
+      read-only: `git` and `gh` push, and `gh` could merge.
+  - **Should-fixes:**
+    - "2 calls" holds only for a first answerable question.
+    - The 50% refusal score had a second cause, a phrasing with no marker.
+    - Two tests use two `TestClient`s each.
+    - 3 of the 19 guards had no test until PR #2's review.
+    - 4 MB × 100 isn't the +500 MB measured.
+    - QUOTA_GUARD acts in `retry.py`.
+    - Playwright on the fake app is an instruction.
+    - The sources were listed incompletely, and five answers had no "Show:" line.
+  - **Eight nits.**
+
+  All were fixed, and `docs/INTERVIEW_PREP.md` was rewritten whole.
+- **Reviewer, second pass: OK TO COMMIT.** Its four nits (the test-count sources, a
+  split "Show:" line, one first-person resume line, "where it was measured") are done.
+- **Offline:** ruff All checks passed, pytest 210 passed.
+- **Groq:** zero.
 
 ## Phase 9 follow-up shipped (2026-12-03)
 
