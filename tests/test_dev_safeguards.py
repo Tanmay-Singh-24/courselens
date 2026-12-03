@@ -59,7 +59,7 @@ def test_fake_llm_runs_the_whole_graph_offline(monkeypatch):
     docs = [Document(page_content="Dijkstra runs in O(E log V).",
                      metadata={"source_name": "lec", "source_type": "audio", "ts_start": 40})]
     monkeypatch.setattr(G, "llm", FakeLLM())
-    monkeypatch.setattr(G, "similarity_search", lambda q, k: docs)
+    monkeypatch.setattr(G, "similarity_search", lambda q, k, library_id=None: docs)
     r = G.get_response("How fast is Dijkstra?", thread_id="fake-1",
                        graph_override=G.build_graph(True))
     assert "O(E log V)" in r["answer"] and "[lec @ 0:40]" in r["answer"]

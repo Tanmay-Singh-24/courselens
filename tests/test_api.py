@@ -7,6 +7,7 @@ stub, so these tests check the HTTP layer alone.
 import os
 
 import pytest
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 
 import api.main as M
@@ -21,7 +22,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(M, "MEDIA_DIR", str(media))
     monkeypatch.setattr(M, "resolve_media_path",
                         lambda p: None if not p else os.path.join(str(media), p))
-    monkeypatch.setattr(M, "has_documents", lambda: True)
+    monkeypatch.setattr(M, "has_documents", lambda library_id=None: True)
     return TestClient(M.app)
 
 
@@ -43,7 +44,10 @@ def test_media_serves_files_inside_media_store(client):
 
 @pytest.mark.parametrize("path", ["../secret.env", "audio/../../secret.env", "audio/missing.mp3"])
 def test_media_blocks_traversal_and_missing(client, path):
-    assert client.get(f"/media/{path}").status_code == 404
+    # Called directly: an HTTP client would tidy the "../" away before sending it.
+    with pytest.raises(HTTPException) as err:
+        M.media(path, Request({"type": "http", "headers": []}))
+    assert err.value.status_code == 404
 
 
 def test_media_url_only_for_existing_files(client):
@@ -57,7 +61,7 @@ def test_ask_rejects_blank_question(client):
 
 
 def test_ask_shapes_sources_for_the_browser(client, monkeypatch):
-    def fake(question, thread_id):
+    def fake(question, thread_id, library_id=None):
         return {"answer": "O(E log V)", "verdicts": [{"relevant": True, "reason": "ok"}],
                 "attempts": 1, "latency_s": 1.234, "total_tokens": 99,
                 "sources": [{"label": "lec @ 1:07", "source_name": "lec",
@@ -77,7 +81,7 @@ def test_ask_turns_provider_errors_into_a_503_sentence(client, monkeypatch):
     class Busy(Exception):
         status_code = 503
 
-    def boom(question, thread_id):
+    def boom(question, thread_id, library_id=None):
         raise Busy("upstream")
     monkeypatch.setattr(M, "get_response", boom)
     r = client.post("/api/ask", json={"question": "hi"})
@@ -94,7 +98,8 @@ def test_course_map_marks_cross_source_links_as_bridges(client, monkeypatch):
     nodes = [{"id": "Queues", "sources": ["ds"]}, {"id": "Priority queue", "sources": ["graphs"]},
              {"id": "Stacks", "sources": ["ds"]}, {"id": "BubbleSort", "sources": ["sorting"]}]
     cmap = {n["id"]: n["sources"] for n in nodes}
-    monkeypatch.setattr(M, "build_concept_map", lambda: (nodes, [["Queues", "Stacks"]], cmap))
+    monkeypatch.setattr(M, "build_concept_map",
+                        lambda library_id=None: (nodes, [["Queues", "Stacks"]], cmap))
     monkeypatch.setattr(M, "_related", lambda labels: [
         ("Priority queue", "Queues", 0.71),   # cross-source, strong -> bridge
         ("Queues", "Stacks", 0.5),            # same source -> related
@@ -109,7 +114,7 @@ def test_course_map_marks_cross_source_links_as_bridges(client, monkeypatch):
 
 
 def test_course_map_empty_library(client, monkeypatch):
-    monkeypatch.setattr(M, "has_documents", lambda: False)
+    monkeypatch.setattr(M, "has_documents", lambda library_id=None: False)
     assert client.get("/api/course-map").json() == {"nodes": [], "links": [], "sources": []}
 
 

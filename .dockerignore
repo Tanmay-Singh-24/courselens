@@ -6,6 +6,7 @@
 # demo library, which the image ships with (see Dockerfile).
 query_log.csv
 backend/evals/.cache.json
+media_store/uploads/
 
 # Dev / VCS clutter
 .git/

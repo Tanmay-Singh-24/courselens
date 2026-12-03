@@ -1,27 +1,30 @@
 """CourseLens — HTTP API and web frontend.
 
 One process: JSON endpoints under /api, ingested media under /media, and the static
-frontend in web/ at /. The RAG pipeline itself lives in backend/ and is unchanged;
-this file only translates between HTTP and those functions.
+frontend in web/ at /. The RAG pipeline itself lives in backend/; this file
+translates between HTTP and those functions, and gives each browser its own
+private library (a random id in a cookie; see library_id below).
 
 Run:  uvicorn api.main:app --port 8000
 """
 import os
+import re
 import tempfile
 import uuid
 from collections import defaultdict
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.concept_map import build_concept_map, relate_concepts
-from backend.config import BUILD, ENABLE_YOUTUBE, MEDIA_DIR, PROJECT_DIR, resolve_media_path
+from backend.config import (BUILD, ENABLE_YOUTUBE, MEDIA_DIR, PROJECT_DIR, resolve_media_path,
+                            upload_folder)
 from backend.errors import friendly_message
 from backend.graph import _label, get_response
 from backend.ingest.dispatch import AUDIO_EXTS, ingest_file, ingest_youtube
-from backend.store import embeddings, has_documents, similarity_search, vectorstore
+from backend.store import embeddings, get_all, has_documents, similarity_search
 
 WEB_DIR = os.path.join(PROJECT_DIR, "web")
 UPLOAD_EXTS = AUDIO_EXTS | {".pdf"}
@@ -36,6 +39,36 @@ class AskRequest(BaseModel):
 
 class YoutubeRequest(BaseModel):
     url: str
+
+
+# ── private libraries ────────────────────────────────────────────────────────
+# No login: each browser gets a random library id in a cookie, and that id is the
+# only key to its uploads. uuid4 has 122 random bits, so it can't be guessed, and
+# HttpOnly keeps page scripts from reading it.
+LIBRARY_COOKIE = "cl_library"
+LIBRARY_ID = re.compile(r"[0-9a-f]{32}")      # exactly what uuid4().hex produces
+COOKIE_MAX_AGE = 60 * 60 * 24 * 365           # a year; Render's disk forgets uploads sooner
+
+
+def _cookie_id(request):
+    """The library id in this request's cookie, or None if it's missing or malformed.
+    Checked strictly: it is the filter that keeps uploads apart, so only a value
+    this server could have issued is accepted."""
+    value = request.cookies.get(LIBRARY_COOKIE, "")
+    return value if LIBRARY_ID.fullmatch(value) else None
+
+
+def library_id(request: Request, response: Response):
+    """This browser's library id. A new browser (or a bad cookie) gets a fresh one."""
+    lib = _cookie_id(request)
+    if lib is None:
+        lib = uuid.uuid4().hex
+        # Render ends HTTPS at its proxy, so this app sees plain http; the proxy's
+        # X-Forwarded-Proto header says what the browser actually used.
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        response.set_cookie(LIBRARY_COOKIE, lib, max_age=COOKIE_MAX_AGE,
+                            httponly=True, samesite="lax", secure=https)
+    return lib
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -72,10 +105,9 @@ def health():
 
 
 @app.get("/api/library")
-def library():
-    data = vectorstore.get(include=["metadatas"])
+def library(lib: str = Depends(library_id)):
     by = defaultdict(lambda: {"types": set(), "chunks": 0})
-    for m in data.get("metadatas", []):
+    for m in get_all(lib)["metadatas"]:
         if m and m.get("source_name"):
             entry = by[m["source_name"]]
             entry["chunks"] += 1
@@ -88,17 +120,17 @@ def library():
 
 # ── ask ──────────────────────────────────────────────────────────────────────
 @app.post("/api/ask")
-def ask(req: AskRequest):
+def ask(req: AskRequest, lib: str = Depends(library_id)):
     question = req.question.strip()
     if not question:
         raise HTTPException(400, "Ask a question first.")
     thread_id = req.thread_id or str(uuid.uuid4())
-    if not has_documents():
+    if not has_documents(lib):
         return {"answer": "Your library is empty. Add a lecture or slide deck first.",
                 "sources": [], "verdicts": [], "attempts": 0, "latency_s": 0,
                 "total_tokens": 0, "thread_id": thread_id}
     try:
-        r = get_response(question, thread_id=thread_id)
+        r = get_response(question, thread_id=thread_id, library_id=lib)
     except Exception as e:
         raise HTTPException(503, friendly_message(e))
     return {
@@ -114,7 +146,7 @@ def ask(req: AskRequest):
 
 # ── ingestion ────────────────────────────────────────────────────────────────
 @app.post("/api/ingest")
-def ingest(file: UploadFile = File(...)):
+def ingest(file: UploadFile = File(...), lib: str = Depends(library_id)):
     name = file.filename or "upload"
     ext = os.path.splitext(name)[1].lower()
     if ext not in UPLOAD_EXTS:
@@ -124,7 +156,7 @@ def ingest(file: UploadFile = File(...)):
         tmp_path = tmp.name
     warnings = []
     try:
-        n = ingest_file(tmp_path, name, warnings)
+        n = ingest_file(tmp_path, name, warnings, library_id=lib)
     except Exception as e:
         raise HTTPException(502, friendly_message(e, name))
     finally:
@@ -133,11 +165,11 @@ def ingest(file: UploadFile = File(...)):
 
 
 @app.post("/api/ingest/youtube")
-def ingest_yt(req: YoutubeRequest):
+def ingest_yt(req: YoutubeRequest, lib: str = Depends(library_id)):
     if not ENABLE_YOUTUBE:
         raise HTTPException(400, "YouTube import is turned off on this server.")
     try:
-        n = ingest_youtube(req.url.strip())
+        n = ingest_youtube(req.url.strip(), library_id=lib)
     except Exception as e:
         raise HTTPException(502, friendly_message(e, "YouTube video"))
     return {"name": req.url, "chunks": n or 0, "duplicate": n is None, "warnings": []}
@@ -154,21 +186,26 @@ BRIDGE_MIN = 0.38
 
 def _related(labels):
     """Similarity links between concept labels. Uses the local embedding model, so it
-    costs no API tokens; memoised because the label set rarely changes."""
+    costs no API tokens; memoised for the last label set seen. Requests run in
+    parallel threads, and browsers with uploads have different label sets, so another
+    request may clear the memo at any moment: return the local result, never a
+    second read of the memo."""
     key = tuple(labels)
-    if key not in _related_memo:
-        _related_memo.clear()
+    links = _related_memo.get(key)
+    if links is None:
         vectors = embeddings.embed_documents(list(labels)) if labels else []
-        _related_memo[key] = relate_concepts(list(labels), vectors)
-    return _related_memo[key]
+        links = relate_concepts(list(labels), vectors)
+        _related_memo.clear()
+        _related_memo[key] = links
+    return links
 
 
 @app.get("/api/course-map")
-def course_map():
-    if not has_documents():
+def course_map(lib: str = Depends(library_id)):
+    if not has_documents(lib):
         return {"nodes": [], "links": [], "sources": []}
     try:
-        nodes, edges, cmap = build_concept_map()
+        nodes, edges, cmap = build_concept_map(library_id=lib)
     except Exception as e:
         raise HTTPException(503, friendly_message(e, "Course Map"))
 
@@ -185,10 +222,10 @@ def course_map():
 
 
 @app.get("/api/concept")
-def concept(name: str):
+def concept(name: str, lib: str = Depends(library_id)):
     """Where a concept shows up: nearest passages by local retrieval (no LLM call)."""
     passages = []
-    for d in similarity_search(name, k=4):
+    for d in similarity_search(name, k=4, library_id=lib):
         m = d.metadata
         passages.append({**source_json({**m, "label": _label(m)}),
                          "text": d.page_content[:320].strip()})
@@ -196,13 +233,26 @@ def concept(name: str):
 
 
 # ── media + frontend ─────────────────────────────────────────────────────────
+# Folders under media_store/ that every visitor may fetch: the demo library's media.
+PUBLIC_MEDIA = {"audio", "figures"}
+
+
 @app.get("/media/{path:path}")
-def media(path: str):
+def media(path: str, request: Request):
+    """An audio or figure file from the demo library or this browser's own uploads.
+    Anything else (another browser's uploads, concept_cache.json) is a 404."""
     root = os.path.realpath(MEDIA_DIR)
     full = os.path.realpath(os.path.join(root, path))
     if not full.startswith(root + os.sep) or not os.path.isfile(full):
         raise HTTPException(404, "Not found")
-    return FileResponse(full)
+    # Checked on the resolved path, so "../" or a symlink can't reach another folder.
+    parts = os.path.relpath(full, root).split(os.sep)
+    if parts[0] in PUBLIC_MEDIA:
+        return FileResponse(full)
+    lib = _cookie_id(request)
+    if lib and parts[:2] == ["uploads", upload_folder(lib)]:
+        return FileResponse(full)
+    raise HTTPException(404, "Not found")
 
 
 class RevalidatingStatic(StaticFiles):

@@ -159,7 +159,7 @@ def offline_quick(monkeypatch, tmp_path, fake):
     docs = [Document(page_content="Dijkstra runs in O(E log V).",
                      metadata={"source_name": "lec", "source_type": "audio", "ts_start": 40})]
     monkeypatch.setattr(G, "llm", FakeLLM())
-    monkeypatch.setattr(G, "similarity_search", lambda q, k: docs)
+    monkeypatch.setattr(G, "similarity_search", lambda q, k, library_id=None: docs)
     monkeypatch.setattr(E, "similarity_search", lambda q, k: docs)
     monkeypatch.setattr(E, "FAKE_LLM", fake)
     before = open(E.RESULTS).read()

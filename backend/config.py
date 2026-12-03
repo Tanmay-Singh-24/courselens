@@ -8,6 +8,7 @@ before relying on them: Groq retires models without warning. History so far:
 llama-4-scout (vision) retired 2026-06; llama-3.3-70b-versatile (text) and
 qwen3.6-27b (vision) retired by 2026-11, replaced by gpt-oss-120b and qwen3.8-27b.
 """
+import hashlib
 import os
 
 from dotenv import load_dotenv
@@ -17,7 +18,7 @@ from dotenv import load_dotenv
 # so a redeploy can leave fresh UI code calling a stale backend. Surfacing this
 # in the UI makes "is the new code actually live?" answerable at a glance instead
 # of inferred from symptoms.
-BUILD = "v7.0-web"
+BUILD = "v7.1-web"   # v7.1: uploads are private to the browser that added them
 
 # ── PATHS ──────────────────────────────────────────────────────────────────
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +27,8 @@ CHROMA_DIR = os.path.join(PROJECT_DIR, "chroma_store")
 MEDIA_DIR = os.path.join(PROJECT_DIR, "media_store")
 AUDIO_DIR = os.path.join(MEDIA_DIR, "audio")
 FIGURES_DIR = os.path.join(MEDIA_DIR, "figures")
+# Media from private uploads: media_store/uploads/<upload_folder(library_id)>/.
+UPLOADS_DIR = os.path.join(MEDIA_DIR, "uploads")
 
 # Load a local .env so CLI entry points (the eval harness, scripts, tests) pick up
 # GROQ_API_KEY too — not just the Streamlit app. Harmless when absent (e.g. on
@@ -40,7 +43,8 @@ VISION_MODEL = "qwen/qwen3.8-27b"           # figure captioning (image input)
 EMBED_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"  # local, via fastembed (ONNX)
 
 # ── RETRIEVAL / CHUNKING ───────────────────────────────────────────────────
-COLLECTION_NAME = "courselens"
+COLLECTION_NAME = "courselens"     # the shared demo library
+UPLOADS_COLLECTION = "uploads"     # every browser's private uploads, tagged by library_id
 CHUNK_CHARS = 1000            # target transcript chunk size (characters)
 CHUNK_OVERLAP = 100          # overlap for PDF text splitting
 TOP_K = 5                     # chunks retrieved per query
@@ -125,6 +129,13 @@ LLM_CACHE_DIR = os.path.join(PROJECT_DIR, ".llm_cache")
 # "Groq quota hit, try again later" instead of the normal 5 attempts.
 QUOTA_GUARD = os.environ.get("QUOTA_GUARD", "0") == "1"
 QUOTA_GUARD_RETRIES = 2
+
+
+def upload_folder(library_id):
+    """Folder name under UPLOADS_DIR for one browser's upload media. A hash of the
+    library id, not the id itself: the folder shows up in media URLs, and the id is
+    the cookie value that opens the library, so it must never appear in a URL."""
+    return hashlib.sha256(library_id.encode()).hexdigest()[:32]
 
 
 def media_relpath(path):

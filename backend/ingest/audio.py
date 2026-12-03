@@ -174,26 +174,28 @@ def transcribe_audio(audio_path):
     return merge_segments_into_chunks(segments)
 
 
-def _persist_audio(src):
+def _persist_audio(src, audio_dir=None):
     """Copy uploaded audio into media_store (keyed by content hash) so st.audio
     playback survives Streamlit reruns. Returns the stored path relative to
     media_store/ — that's what goes into chunk metadata, so citations keep
-    working after the project moves machines."""
-    os.makedirs(AUDIO_DIR, exist_ok=True)
+    working after the project moves machines. `audio_dir` is where it goes:
+    a browser's own upload folder, or (None) the demo's media_store/audio/."""
+    audio_dir = audio_dir or AUDIO_DIR
+    os.makedirs(audio_dir, exist_ok=True)
     digest = hashlib.sha1()
     with open(src, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     ext = os.path.splitext(src)[1] or ".audio"
-    dest = os.path.join(AUDIO_DIR, digest.hexdigest()[:16] + ext)
+    dest = os.path.join(audio_dir, digest.hexdigest()[:16] + ext)
     if not os.path.exists(dest):
         shutil.copyfile(src, dest)
     return media_relpath(dest)
 
 
-def build_audio_chunks(src_path, source_name):
+def build_audio_chunks(src_path, source_name, audio_dir=None):
     """Uploaded audio file → chunk dicts ready for the store."""
-    stored = _persist_audio(src_path)
+    stored = _persist_audio(src_path, audio_dir)
     return [
         {
             "text": c["text"],

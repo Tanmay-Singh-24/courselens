@@ -238,11 +238,10 @@ a home IP with `-e ENABLE_YOUTUBE=1`. ffmpeg is bundled through `imageio-ffmpeg`
 | **V5** ✅ | Per-query instrumentation (latency + tokens) + deploy-ready |
 | **V6** ✅ | Course Map — interactive concept graph over the library |
 | **V7** ✅ | Web frontend (FastAPI + plain JS), rebuilt Course Map with cross-source bridges |
+| **V7.1** ✅ | Private uploads: each browser sees the demo library plus only its own uploads (a random id in an HttpOnly cookie, no login) |
 
 ### Planned / future work
 
-- **Per-session library isolation** — today all uploads share one Chroma collection;
-  scope collections by session id so users don't see each other's material.
 - **Persistent storage** — free container hosts have ephemeral disks; back the vector store
   with a hosted store (Chroma Cloud / Qdrant) so libraries survive restarts.
 - **Streaming answers** — token-by-token generation for snappier responses.

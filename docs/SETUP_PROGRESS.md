@@ -17,8 +17,8 @@ next phase's commit.
 | 5 | Read-only reviewer subagent | done; all four live checks passed; its review found a guard bypass, now fixed | `80c2199` |
 | 6 | CourseLens MCP server (`mcp_server/`) | done; offline + real stdio checks passed; live in Claude Code (all three tools, zero Groq) | `5a51b6c`, follow-up `89f9810` |
 | 7 | GitHub MCP + Playwright MCP | done; token read from the Keychain by a `headersHelper`; both servers live in Claude Code (GitHub read-only, Playwright checked against the fake app, deny rule holds), zero Groq | `575f251`, follow-up `4d5436f` |
-| 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | built; offline checks passed; the Skill-tool lock holds live; reviewer OK TO COMMIT after one FIX FIRST; dry run passed, its findings fixed. Next: the real push | filled in at the follow-up |
-| 9 | Ship one real feature end to end | not started | |
+| 8 | `/ship-feature` skill + `docs/CLAUDE_WORKFLOW.md` | done; dry run passed, its findings fixed; shipped through `/ship-feature` as PR #1 (CI passed), merged with a merge commit, Render deploy live | `82f7761`, follow-up `af94408`, merged as `7644497` |
+| 9 | Ship one real feature end to end: private uploads per browser | built; all checks passed; reviewer OK TO COMMIT twice; full eval run once (two findings, below); committed locally. Next: you type `/ship-feature` | filled in at the Final |
 | — | Final: cheat sheet, summary, resume bullets, interview Q&A | not started | |
 
 ## Baseline (Phase 0)
@@ -33,6 +33,14 @@ next phase's commit.
 
 ## Decisions
 
+- **Private uploads (2026-12-03, Phase 9):** your resume, uploaded on the live site, showed
+  up on a friend's laptop: every visitor shared one Chroma collection. Your call: "Private
+  per browser". A random id in an HttpOnly cookie, uploads visible only to that browser,
+  the 5 demo sources shared with everyone, no login, no new dependency.
+- **One `uploads` collection, filtered (2026-12-03, Phase 9):** not one collection per
+  browser. Measured on a copy of the store: per-browser collections cost about 4 MB each,
+  never released (+500 MB at 100 browsers, on a 512 MB plan); Chroma's LRU cache setting
+  didn't help in 1.5.9; one filtered collection stayed flat (+139 MB at 100).
 - **Push policy (2026-12-03):** keep phase commits local until Phase 8; nothing
   is pushed to `main` before then, so Render doesn't redeploy.
 - **Shipping (2026-12-03, Phase 8):** from Phase 8 on, changes reach GitHub only through
@@ -81,7 +89,12 @@ next phase's commit.
   in a terminal (exit 0 means the Keychain item is readable), then send its header to
   the endpoint from a scratch probe that prints only the status code. That tells a
   token problem from a helper or trust problem.
-- **Next: Phase 8 follow-up (you type both commands; zero Groq).**
+- **Next: ship Phase 9 (you type `/ship-feature`; zero Groq).** It runs the checks again,
+  commits nothing new (the work is committed), asks before it pushes the branch and opens
+  the PR, and reads CI once. You merge with "Create a merge commit"; that deploys v7.1.
+  After the deploy: `/api/health` should say `v7.1-web`. Then the Final (cheat sheet,
+  summary, resume bullets, interview Q&A).
+- **Done: Phase 8 follow-up (you typed both commands; zero Groq).**
   1. **Done (section below).** `/ship-feature dry-run`: expect the three checks;
      `/eval fake`, because the setup commits touch `backend/config.py`, `graph.py`,
      `retry.py`, `dev_llm.py`, `ingest/` and `evals/run_evals.py`; no UI check (nothing
@@ -91,6 +104,86 @@ next phase's commit.
      "Push … and open this PR?", and on your yes pushes and opens the PR, then reads CI
      once. Render does nothing until you merge (with "Create a merge commit").
   3. Record both results here; Phase 7's pattern applies (a follow-up section).
+
+## Phase 9 checks (2026-12-03): private uploads per browser
+
+- **The bug:** you uploaded your resume on the live site and saw it on a friend's laptop.
+  Cause: one shared collection for every visitor (`backend/store.py`). Two more leaks
+  rode along: `/media/concept_cache.json` served the concepts and names of everyone's
+  uploads, and the duplicate check said "already in your library" for someone else's
+  file. The resume itself was already gone (the Phase 8 deploy reset Render's disk), and
+  it was never in git: no file name and no "resume" text in any committed
+  `chroma.sqlite3`.
+- **The fix:** design and file:line walk-through in `docs/STUDY_NOTES.md`, Phase 9. Files:
+  `api/main.py`, `backend/store.py`, `backend/config.py` (+ `BUILD = "v7.1-web"`),
+  `backend/graph.py`, `backend/ingest/{dispatch,audio,pdf}.py`, `backend/concept_map.py`,
+  one line in `web/index.html` ("Private to this browser."), `media_store/uploads/` in
+  `.gitignore` and `.dockerignore`, README roadmap, CLAUDE.md. Unchanged:
+  `requirements.txt`, `Dockerfile`, `render.yaml`.
+- **Offline:** ruff → All checks passed; `py_compile` → ok; `pytest -q` → **209 passed**
+  (189 + 20 in `tests/test_private_library.py`).
+- **Guards really tested:** 16 guards broken one at a time (the filter, the tag, the
+  write target, the dedup filter, `get_all`'s filter, the search filter, both `/media`
+  branches, `Secure`, `/api/ask` passing the id, the thread prefix, the refusal's
+  sources, the Course Map's sources, the upload folder, the hashed folder name, the
+  fail-closed `is None`). A test failed every time, after one tightening (the refusal
+  test first checked only Bob).
+- **Same demo path:** with no id, search returned exactly the old
+  `vectorstore.similarity_search` result on all 29 gold questions.
+- **`/eval fake`:** exit 0; `results.md` and `gold.jsonl` unchanged.
+- **UI check** (`courselens-fake` + Playwright, zero Groq), run on both designs: the
+  library listed the 5 demo sources and "Private to this browser."; a PDF uploaded in
+  the Playwright browser appeared there; a starter question gave a `[FAKE_LLM]` answer
+  citing `lecture graph algorithms @ 0:00`; a question about the PDF was answered from it
+  with a `private check p.1` citation. A client with no cookie, and one with a made-up
+  but well-formed id, saw only the 5 demo sources, and a search for the PDF's text found
+  only demo passages. The test upload and its index folder were deleted afterwards.
+- **Reviewer, first pass: OK TO COMMIT.** Should-fixes taken: a memo race in `_related`
+  made reachable by per-browser label sets; tests for Course Map and refusal isolation;
+  `..` tests that never reached the server (now call `M.media` directly) plus symlink
+  cases; memory on 512 MB (measured, which changed the design, see Decisions); README.
+  Not taken: the `__Host-` cookie prefix, because `onrender.com` is on the Public Suffix
+  List (line 15856 of publicsuffix.org's list), so other `*.onrender.com` sites can't set
+  our cookie.
+- **Reviewer, second pass (on the filtered design): OK TO COMMIT.** Taken: two comments
+  left from the first design, `is None` checks so a bad id fails closed, a search test
+  where another browser's chunk is the nearest, `_also` renamed `_and_where`.
+- **Full eval (the one allowed run; your yes, with `--no-cache`):** `run_evals --full
+  --no-cache`, dev flags unset. **Exit 0**, no rate-limit stop. The Phase 0 estimate is
+  about 139 Groq calls; the harness prints no total. The eval reads the demo only
+  (`library_id=None`), so it measures the same library as before.
+
+  | Metric | grader ON | grader OFF |
+  |---|---|---|
+  | Retrieval hit-rate@5 | 100% | 100% |
+  | Answer keyword match | 100% | 100% |
+  | Groundedness (LLM-judge) | 96% (was 100%) | 100% |
+  | Refusal accuracy (off-corpus) | 100% | 50% (was 100%) |
+
+  Two findings, neither from this phase (retrieval is unchanged):
+  - **D2, grader ON, judged not grounded.** The context says "Collisions are commonly
+    handled by chaining." The answer adds what chaining is ("each bucket holds a list…"),
+    which is model knowledge, not the lecture. A strict but fair verdict.
+  - **OOC1, OOC2, OOC4, grader OFF, counted as not refused.** All three did refuse ("I’m
+    sorry, but the course materials … don’t contain …"). `_is_refusal`
+    (`backend/evals/run_evals.py:106-121`) looks for `don't contain` with a straight
+    apostrophe; `openai/gpt-oss-120b` writes a curly one, and OOC4's "isn’t covered in
+    the provided course materials" matches no marker at all. A scorer bug; open
+    question 7.
+
+  `results.md` was rewritten by the run and is **not committed** (the `/eval` rule): your
+  call, open question 7.
+
+## Phase 8 shipped (2026-12-03)
+
+- `/ship-feature` (real run): branch `chore/claude-code-setup`, 13 commits, pushed after
+  your yes. PR: https://github.com/Tanmay-Singh-24/courselens/pull/1
+- CI (`test`): **success**, 14:35:10Z.
+- You merged with "Create a merge commit" at 14:37:24Z: merge commit `7644497`, so every
+  phase hash in this file is still valid.
+- Render deployed `main` (live 14:39:30Z). `/api/health`: `ok`, build `v7.0-web`. The
+  live library had the 5 demo sources, and nothing else, since the deploy reset the disk.
+- Optional cleanup: the merged local branch, `git branch -d chore/claude-code-setup`.
 
 ## Phase 8 follow-up: dry run (2026-12-03)
 
@@ -554,6 +647,11 @@ All zero Groq. Each live check spawned the `reviewer` subagent.
    accuracy reads 0%. If `/eval` compares a fake run with the real `results.md`, it
    will report false drops, and a `/ship` dry run would stop at step 3. Proposal:
    `/eval` labels a FAKE_LLM run "wiring check only" and skips the drop comparison.
-6. **Stale eval cache.** `backend/evals/.cache.json` (gitignored) holds one answer
-   from July, made by a model Groq has since retired; the cache key ignores the
-   model. Use `--no-cache` for the Phase 9 run?
+6. **Resolved in Phase 9.** **Stale eval cache.** The full run used `--no-cache`, so
+   every answer and verdict is fresh. `.cache.json` now holds this run's results.
+7. **Refusal scorer misses curly apostrophes (Phase 9).** Grader-OFF refusal reads 50%
+   because `_is_refusal` doesn't recognise `don’t contain` or "isn’t covered"; all three
+   answers did refuse. Options: (a) fix `_is_refusal` (fold curly apostrophes to
+   straight ones, add "isn't covered") with a test, then re-score this run's answers
+   from `.cache.json` with zero Groq calls and commit that `results.md`; or (b) commit
+   `results.md` as measured, with this note. Never edit `results.md` by hand.

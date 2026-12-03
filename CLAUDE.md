@@ -8,7 +8,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 ## Layout
 - `backend/graph.py`: the question flow (LangGraph): rewrite → retrieve → grade → generate, retry once, or refuse
 - `backend/config.py`: every setting and feature flag, including the Groq model IDs
-- `backend/store.py`: Chroma vector store and local fastembed embeddings
+- `backend/store.py`: Chroma vector store and local fastembed embeddings. The demo collection `courselens` is shared; every browser's uploads go to one `uploads` collection, each chunk tagged with its `library_id`, and a read sees the demo plus its own tag. `library_id=None` (eval harness, MCP server, Streamlit) means the demo alone
 - `backend/retry.py`: the one retry helper used by every Groq call
 - `backend/dev_llm.py`: dev-only fake chat model and reply cache (loaded only when `FAKE_LLM` or `LLM_CACHE` is set)
 - `backend/ingest/`: audio (Whisper), PDF text and figures (vision captions), YouTube
@@ -24,7 +24,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - `tests/test_ship_skill.py`: guards `/ship-feature`'s frontmatter (only the user can start it, its name isn't one the bundled skills reserve, only the three Checks commands below are pre-approved, word for word)
 - `tests/test_find_keys.py`: runs `scripts/find_keys.sh` in throwaway git repos (a key in a new file, a staged copy, a commit that a later commit undid, or a commit message is found and never printed; no `origin/main` → exit 2)
 - `requirements-dev.txt`: dev-only packages (the `mcp` SDK). CI installs it; the Docker image doesn't
-- `api/main.py`: FastAPI JSON API; also serves `web/`
+- `api/main.py`: FastAPI JSON API; also serves `web/`. Each browser gets a random library id in an HttpOnly cookie (`cl_library`), with no login. `/media` serves the demo's `audio/` and `figures/`, plus only the caller's own `uploads/<hash of id>/`
 - `web/`: plain HTML/CSS/JS frontend, no build step
 - `frontend/app.py`: old Streamlit UI, not deployed
 - `tests/`: offline pytest suite
@@ -67,7 +67,7 @@ the exact timestamp, page or figure. Live at https://courselens.onrender.com
 - Dependencies: ask before adding any. Dev-only packages go in `requirements-dev.txt`, never `requirements.txt`.
 - The live app must behave exactly as before. Don't change `requirements.txt`, `Dockerfile` or `render.yaml` without approval. Never add torch, transformers or sentence-transformers (Render's 512 MB memory cap).
 - Before writing Claude Code config (CLAUDE.md, hooks, skills, subagents, `.mcp.json`), check the current official docs for the exact format.
-- Local runs modify files in `chroma_store/`, and a fake-mode upload or Course Map can change `media_store/` (fake concepts in `concept_cache.json`); don't commit those changes unless the demo library was rebuilt on purpose.
+- Local runs modify files in `chroma_store/` (the first upload adds the `uploads` collection there), and a Course Map can change `media_store/concept_cache.json` (fake concepts in fake mode; in real mode, also the concepts of a private upload, keyed by content hash and served to no one); don't commit those changes unless the demo library was rebuilt on purpose. Upload media goes to the gitignored `media_store/uploads/`.
 - Commit messages have no Co-Authored-By line.
 - Ingest routing is plain code, not an agent; the corrective-RAG grader is the agentic part. Keep docs honest about that.
 
